@@ -4,8 +4,6 @@ import json
 import os
 import sys
 import traceback
-import urllib.error
-import urllib.request
 from http.server import BaseHTTPRequestHandler
 
 sys.path.insert(0, os.path.dirname(__file__))
@@ -19,12 +17,17 @@ BOT_GAMES = {k: g for k, g in GAMES.items() if not g.live}  # jonli o'yinlar faq
 
 
 def tg(method, **data):
-    req = urllib.request.Request(f"https://api.telegram.org/bot{TOKEN}/{method}", data=json.dumps(data).encode(),
-                                 headers={"Content-Type": "application/json"})
-    try:
-        return json.load(urllib.request.urlopen(req, timeout=10))
-    except urllib.error.HTTPError as e:  # masalan "message is not modified"
-        return json.load(e)
+    return json.loads(db.post(f"https://api.telegram.org/bot{TOKEN}/{method}", json.dumps(data).encode(), {})[1])
+
+
+_reply = None  # webhook paytida []: birinchi javob Telegram'ga HTTP javobning o'zida ketadi — bitta so'rov kam, bot tezroq
+
+
+def reply(method, **data):
+    if _reply == []:
+        _reply.append({"method": method, **data})
+        return {"ok": True}
+    return tg(method, **data)
 
 
 def kb(rows):
@@ -58,7 +61,7 @@ def on_message(m):
     if not text.startswith("/"):
         return
     command = text.split()[0].split("@")[0].lower()
-    send = lambda t, markup=None: tg("sendMessage", chat_id=chat["id"], text=t, parse_mode="HTML",  # noqa: E731
+    send = lambda t, markup=None: reply("sendMessage", chat_id=chat["id"], text=t, parse_mode="HTML",  # noqa: E731
                                      reply_markup=markup)
     arg = text.split()[1] if len(text.split()) > 1 else ""
     if command == "/start" and arg.startswith("r") and arg[1:].isalnum() and len(arg) <= 13:
@@ -100,12 +103,12 @@ def on_inline(q):
         res.append({"type": "article", "id": key, "title": f"{cls.emoji} {cls.name}  ·  {'🤝 Sherik' if cls.coop else '⚔️ Raqib'}",
                     "description": cls.rules, "reply_markup": kb(rows),
                     "input_message_content": {"message_text": text, "parse_mode": "HTML"}})
-    tg("answerInlineQuery", inline_query_id=q["id"], results=res, cache_time=1, is_personal=True)
+    reply("answerInlineQuery", inline_query_id=q["id"], results=res, cache_time=1, is_personal=True)
 
 
 def on_callback(q):
     d, u = q.get("data", ""), q["from"]
-    answer = lambda t="", alert=False: tg("answerCallbackQuery", callback_query_id=q["id"], text=t, show_alert=alert)  # noqa: E731
+    answer = lambda t="", alert=False: reply("answerCallbackQuery", callback_query_id=q["id"], text=t, show_alert=alert)  # noqa: E731
     if d == "top":
         return answer(top_text().replace("<b>", "").replace("</b>", "")[:200], True)
     if d == "menu":
@@ -158,15 +161,23 @@ def handle(update):
 
 class handler(BaseHTTPRequestHandler):
     def do_POST(self):
+        global _reply
         if not TOKEN or self.headers.get("X-Telegram-Bot-Api-Secret-Token") != SECRET:
             self.send_response(403)
             return self.end_headers()
+        _reply = []
         try:
             handle(json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)))))
         except Exception:  # Telegram xatoli xabarni qayta-qayta yubormasin
             traceback.print_exc()
+        body = json.dumps(_reply[0]).encode() if _reply else b""
+        _reply = None
         self.send_response(200)
+        if body:
+            self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
         self.end_headers()
+        self.wfile.write(body)
 
     def do_GET(self):
         self.send_response(200)

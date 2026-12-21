@@ -20,7 +20,13 @@ nameInput.oninput = () => {
   localStorage.name = nameInput.value.trim();
   setAvatar();
 };
-let isTg = false, bot = "";
+let isTg = false, bot = "", botApp = false;
+
+// uzoq kutiladigan joylarda (xona, 3D yuklash) — aylanib turadigan belgi
+function loading(text) {
+  $("#loading").hidden = !text;
+  if (text) $("#loading span").textContent = text;
+}
 
 let games = {}, S = null, room = null, chatAfter = 0, pollT = 0, live = null, liveSeed = 0, offset = 0, busy = false;
 
@@ -75,6 +81,7 @@ document.querySelectorAll("#who button").forEach((b) => (b.onclick = (e) => {
 function pickMode(g) {
   if (!vsBot && needName()) return;
   sfx("click");
+  if (g.live) import(`./${g.file}.js`).catch(() => {}); // rejim tanlaguncha 3D fayllar yuklanib turadi
   haptic();
   const pair = games[g.pair];
   $("#mode-ico").textContent = g.emoji;
@@ -141,10 +148,28 @@ async function create(key) {
   if (needName() || busy) return;
   busy = true;
   haptic();
-  try { enter(await api("create", { game: key })); } finally { busy = false; }
+  showRoom("Xona ochilmoqda...");
+  try {
+    const s = await api("create", { game: key });
+    if (s.error) leave();
+    enter(s);
+  } catch {
+    leave();
+    toast("Internet bilan muammo — qayta urinib ko'ring");
+  } finally { busy = false; }
 }
 
 // ── xona ──
+// xona sahifasini darrov ochamiz, server javobini kutib turgan paytda aylanib turadi
+function showRoom(text) {
+  $("#hub").hidden = true;
+  $("#room").hidden = false;
+  $("#lobby").hidden = true;
+  $("#btext").innerHTML = $("#bgrid").innerHTML = "";
+  $("#title").textContent = "";
+  loading(text);
+}
+
 function enter(s) {
   if (s.error) return toast(s.error);
   room = s.room;
@@ -161,6 +186,7 @@ function enter(s) {
 }
 
 function leave() {
+  loading(false);
   stopSolo();
   room = null;
   clearTimeout(pollT);
@@ -192,12 +218,14 @@ async function act(data) {
 
 function apply(s) {
   if (!room || s.room !== room) return s.error && (toast(s.error), leave());
+  if (!liveLoading) loading(false);
   const wasOver = S?.over;
   S = s;
   offset = s.now - Date.now() / 1000;
   const g = games[s.game];
   $("#title").innerHTML = `${g.emoji} ${g.name}<small>${g.coop ? "Sherik bo'lib" : "Raqib bo'lib"}</small>`;
-  $("#link").value = bot ? `https://t.me/${bot}?start=r${room}` : `${location.origin}/?room=${room}`;
+  // startapp — Telegram o'yinni darrov ochadi; Main Mini App yoqilmagan bo'lsa, start — avval botga
+  $("#link").value = bot ? `https://t.me/${bot}?${botApp ? "startapp" : "start"}=r${room}` : `${location.origin}/?room=${room}`;
   $("#lobby").hidden = s.ready || s.me === null;
 
   // birinchi ikki qator (o'yin nomi va chiziq) sarlavhada bor
@@ -237,10 +265,16 @@ function apply(s) {
   el.classList.toggle("result", playing && s.over);
 }
 
+let liveLoading = false;
 async function mount(s) {
   unmount();
   liveSeed = s.live.seed;
-  const mod = await import(`./${games[s.game].file}.js`);
+  liveLoading = true;
+  loading(games[s.game].dim === "3D" ? "3D o'yin yuklanmoqda..." : "O'yin yuklanmoqda...");
+  let mod;
+  try { mod = await import(`./${games[s.game].file}.js`); } catch {
+    return toast("O'yinni yuklab bo'lmadi — internetni tekshiring");
+  } finally { liveLoading = false; loading(false); }
   if (liveSeed !== s.live.seed || !room) return;
   const el = $("#live");
   el.classList.add("on");
@@ -352,8 +386,14 @@ async function startSolo(key) {
     $("#title").innerHTML = `${g.emoji} ${g.name}<small>🤖 Kompyuter bilan · ${g.coop ? "sherik" : "raqib"}</small>`;
   });
   tg?.BackButton?.show();
-  const mod = await import(`./${g.file}.js`);
+  loading(g.dim === "3D" ? "3D o'yin yuklanmoqda..." : "O'yin yuklanmoqda...");
+  let mod;
+  try { mod = await import(`./${g.file}.js`); } catch {
+    loading(false);
+    return toast("O'yinni yuklab bo'lmadi — internetni tekshiring");
+  }
   if (solo !== my) return;
+  loading(false);
   const el = $("#live");
   el.classList.add("on");
   live = mod.mount(el, {
@@ -406,12 +446,17 @@ tg?.BackButton?.onClick(leave);
 
 // ── boshlash ──
 (async () => {
-  const [list, me, cfg] = await Promise.all([
+  const r = new URLSearchParams(location.search).get("room") || tg?.initDataUnsafe?.start_param?.replace(/^r/, "");
+  if (r) showRoom("O'yinga ulanmoqda...");
+  // hammasi bir vaqtda so'raladi — taklif havolasidan kelgan do'st kamroq kutadi
+  const [list, me, cfg, first] = await Promise.all([
     api("list"),
     initData ? api("me") : null,
     fetch("/config.json").then((r) => (r.ok ? r.json() : {}), () => ({})),
+    r ? api("state", { room: r }) : null,
   ]);
   bot = cfg.bot || "";
+  botApp = !!cfg.app;
   if (me?.tg) {
     isTg = true;
     nameInput.hidden = true;
@@ -421,14 +466,13 @@ tg?.BackButton?.onClick(leave);
   setAvatar();
 
   list.games.forEach((g) => (games[g.key] = g));
-  list.games.filter((g) => !g.coop).forEach((g, i) => $("#grid").append(card(g, i)));
+  $("#grid").replaceChildren(...list.games.filter((g) => !g.coop).map(card));
   filter("all", $(".tabs button"));
   loadTop();
 
-  const r = new URLSearchParams(location.search).get("room") || tg?.initDataUnsafe?.start_param?.replace(/^r/, "");
   if (r) {
     room = r;
-    const s = await api("state", { room: r });
+    const s = first;
     if (s.error) return toast(s.error), leave();
     enter(s);
     if (s.me === null && !s.ready && (isTg || nameInput.value.trim())) act(`j:${s.game}`);

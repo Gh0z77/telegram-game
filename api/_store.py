@@ -2,12 +2,12 @@
 Vercel serverless funksiyalari har so'rovda yangidan ishga tushadi, shuning uchun o'yinlar shu yerda saqlanadi."""
 import base64
 import contextlib
+import http.client
 import json
 import os
 import pickle
 import time
 import urllib.parse
-import urllib.request
 
 URL = os.getenv("KV_REST_API_URL") or os.getenv("UPSTASH_REDIS_REST_URL")
 TOKEN = os.getenv("KV_REST_API_TOKEN") or os.getenv("UPSTASH_REDIS_REST_TOKEN")
@@ -16,15 +16,35 @@ if not URL and "upstash.io" in os.getenv("REDIS_URL", ""):
     _u = urllib.parse.urlparse(os.environ["REDIS_URL"])
     URL, TOKEN = f"https://{_u.hostname}", urllib.parse.unquote(_u.password or "")
 MEM = {}
+_conns = {}
+
+
+def post(url, body, headers):
+    """HTTPS POST, ulanish qayta ishlatiladi: har so'rovda yangi TLS ulanish ochish ~0.1–0.3 s yeydi."""
+    u = urllib.parse.urlparse(url)
+    for attempt in (0, 1):
+        c = _conns.get(u.netloc) or _conns.setdefault(u.netloc, http.client.HTTPSConnection(u.netloc, timeout=10))
+        try:
+            c.request("POST", u.path or "/", body=body, headers={**headers, "Content-Type": "application/json"})
+            r = c.getresponse()
+            return r.status, r.read()
+        except (http.client.HTTPException, OSError):
+            # shortcut: eskirgan ulanish yopilgan bo'lsa bir marta qayta urinamiz (server so'rovni olmagan bo'ladi)
+            c.close()
+            _conns.pop(u.netloc, None)
+            if attempt:
+                raise
 
 
 def pipe(*cmds):
     if not URL:
         return [_mem(*c) for c in cmds]
-    req = urllib.request.Request(URL.rstrip("/") + "/pipeline", data=json.dumps([[str(a) for a in c] for c in cmds]).encode(),
-                                 headers={"Authorization": f"Bearer {TOKEN}", "Content-Type": "application/json"})
+    status, raw = post(URL.rstrip("/") + "/pipeline", json.dumps([[str(a) for a in c] for c in cmds]).encode(),
+                       {"Authorization": f"Bearer {TOKEN}"})
+    if status != 200:
+        raise RuntimeError(f"Upstash {status}: {raw[:200]!r}")
     out = []
-    for r in json.load(urllib.request.urlopen(req, timeout=10)):
+    for r in json.loads(raw):
         if "error" in r:
             raise RuntimeError(r["error"])
         out.append(r["result"])

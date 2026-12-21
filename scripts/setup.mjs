@@ -37,8 +37,12 @@ if (process.env.VERCEL_ENV !== "production") {
   const me = await tg("getMe", {});
   if (me.ok) {
     const { writeFileSync } = await import("node:fs");
-    writeFileSync("public/config.json", JSON.stringify({ bot: me.result.username }));
+    // app: BotFather'da "Main Mini App" yoqilgan — taklif havolasi (?startapp=) o'yinni darrov ochadi, /start'siz
+    const app = !!me.result.has_main_web_app;
+    writeFileSync("public/config.json", JSON.stringify({ bot: me.result.username, app }));
     console.log("setup: bot →", me.result.username);
+    console.log(app ? "setup: Main Mini App → OK (havola o'yinni darrov ochadi)"
+      : "setup: Main Mini App yoqilmagan — taklif havolasi avval botni ochadi. README: «Havola o'yinni darrov ochsin»");
   }
   for (const [method, body] of Object.entries(steps)) {
     const r = await tg(method, body);

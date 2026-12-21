@@ -10,6 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <link rel="stylesheet" href="style.css">
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }</script>
@@ -39,7 +40,7 @@
       </div>
     </header>
 
-    <section class="grid" id="grid"></section>
+    <section class="grid" id="grid"><div class="card skel"></div><div class="card skel"></div><div class="card skel"></div><div class="card skel"></div><div class="card skel"></div><div class="card skel"></div></section>
 
     <section class="board-top">
       <h2>Reyting</h2>
@@ -66,6 +67,7 @@
         </div>
         <div id="board"><div id="btext"></div><div id="bgrid"></div></div>
         <div id="live"></div>
+        <div id="loading" hidden><i class="spin"></i><span>Yuklanmoqda...</span></div>
       </section>
       <aside id="chat">
         <div class="chat-head">Chat</div>

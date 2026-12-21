@@ -1,4 +1,5 @@
 """Bot webhook'ini Telegram'siz sinaydi: py test_bot.py"""
+import io
 import os
 import sys
 
@@ -71,11 +72,13 @@ assert "topilmadi" in calls[-1][1]["text"]
 
 
 class Req:  # webhook maxfiy kaliti tekshiruvi
-    def __init__(self, secret):
-        self.headers = {"X-Telegram-Bot-Api-Secret-Token": secret, "Content-Length": "2"}
-        self.rfile = __import__("io").BytesIO(b"{}")
+    def __init__(self, secret, body=b"{}"):
+        self.headers = {"X-Telegram-Bot-Api-Secret-Token": secret, "Content-Length": str(len(body))}
+        self.rfile = io.BytesIO(body)
+        self.wfile = io.BytesIO()
         self.code = None
         self.send_response = lambda c: setattr(self, "code", c)
+        self.send_header = lambda k, v: None
         self.end_headers = lambda: None
 
 
@@ -83,4 +86,11 @@ for secret, code in [("wrong", 403), (bot.SECRET, 200)]:
     r = Req(secret)
     bot.handler.do_POST(r)
     assert r.code == code, (secret, r.code)
+
+# tezlik: /start javobi alohida so'rovsiz, webhook javobining o'zida qaytadi
+n = len(calls)
+r = Req(bot.SECRET, json.dumps({"message": {"text": "/start", "chat": {"id": 5, "type": "private"}, "from": {"first_name": "Ali"}}}).encode())
+bot.handler.do_POST(r)
+out = json.loads(r.wfile.getvalue())
+assert out["method"] == "sendMessage" and out["chat_id"] == 5 and len(calls) == n and bot._reply is None
 print("Bot: hammasi joyida!")

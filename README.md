@@ -49,6 +49,12 @@ setup: setMyCommands → OK
 ```
 Tayyor! Botga `/start` yozing. Botni sayt menyusidan ochsangiz, **Telegram akkauntingiz bilan** kirasiz: ism yozish shart emas, g'alabalar umumiy reytingga tushadi. Tekshirish: `https://SAYTINGIZ/api/bot` ochilsa «🤖 Bot ishlayapti» chiqadi.
 
+**6. Havola o'yinni darrov ochsin (muhim).** Bu sozlamasiz do'stingiz taklif havolasini bossa, avval bot ochiladi va START bosishi kerak bo'ladi.
+**@BotFather** → `/mybots` → botingiz → **Bot Settings** → **Configure Mini App** → **Enable Mini App** → saytingiz manzilini yuboring (`https://SAYTINGIZ.vercel.app`).
+Keyin Vercel'da yana **Redeploy** qiling. Build logida `setup: Main Mini App → OK` chiqadi: endi havola o'yin xonasini to'g'ridan-to'g'ri ochadi.
+
+**Tezlik uchun (ixtiyoriy).** Upstash bazasini yaratayotganda **Frankfurt (eu-central-1)** ni tanlang, Vercel'da esa **Settings → Functions → Function Region → Frankfurt (fra1)**. Ikkalasi bir joyda va O'zbekistonga yaqin bo'lsa, o'yin va bot sezilarli tezroq ishlaydi. Bittasini o'zgartirib, ikkinchisini boshqa joyda qoldirmang, aks holda sekinlashadi.
+
 > O'z domeningiz bo'lsa, `SITE_URL` o'zgaruvchisiga yozing (masalan `https://games.uz`) va qayta deploy qiling.
 
 ## Qanday o'ynaladi
