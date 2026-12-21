@@ -60,7 +60,7 @@ def state(rid, g, pid, after=0):
 def handle(b):
     op = b.get("op")
     if op == "list":
-        return {"games": [{"key": k, "name": g.name, "emoji": g.emoji, "rules": g.rules, "coop": g.coop, "live": g.live,
+        return {"db_missing": db.MISSING, "games": [{"key": k, "name": g.name, "emoji": g.emoji, "rules": g.rules, "coop": g.coop, "live": g.live,
                            "dim": getattr(g, "dim", ""), "file": getattr(g, "file", ""), "pair": g.pair} for k, g in GAMES.items()]}
     if op == "top":
         return {"top": db.top(20)}

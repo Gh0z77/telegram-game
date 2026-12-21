@@ -465,6 +465,12 @@ tg?.BackButton?.onClick(leave);
   } else if (!initData) $("#tghint").hidden = false;
   setAvatar();
 
+  if (list.db_missing) {
+    const w = document.createElement("p");
+    w.className = "warn";
+    w.textContent = "⚠️ Saytga ma'lumotlar bazasi ulanmagan: do'st bilan o'ynash ishlamaydi. Vercel → Storage → Upstash for Redis → Connect, keyin Redeploy.";
+    $("#hub").prepend(w);
+  }
   list.games.forEach((g) => (games[g.key] = g));
   $("#grid").replaceChildren(...list.games.filter((g) => !g.coop).map(card));
   filter("all", $(".tabs button"));

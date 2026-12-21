@@ -4,6 +4,10 @@ import { createHash } from "node:crypto";
 const token = process.env.BOT_TOKEN;
 const host = process.env.SITE_URL?.replace(/^https?:\/\//, "") || process.env.VERCEL_PROJECT_PRODUCTION_URL;
 
+// _store.py bilan bir xil qidiruv: Vercel nomga prefiks qo'shishi mumkin
+const hasDb = Object.entries(process.env).some(([k, v]) => v && (/(KV_REST_API_URL|REDIS_REST_URL)$/.test(k) || (/(REDIS_URL|KV_URL)$/.test(k) && v.includes("upstash.io"))));
+console.log(hasDb ? "setup: baza → OK" : "setup: ⚠️ BAZA ULANMAGAN — Storage → Upstash for Redis → Connect, keyin Redeploy. Bazasiz xonalar yo'qoladi!");
+
 if (process.env.VERCEL_ENV !== "production") {
   console.log("setup: production emas — bot ulanmadi (preview deploy).");
 } else if (!token || !host) {

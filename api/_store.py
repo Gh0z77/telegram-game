@@ -9,12 +9,22 @@ import pickle
 import time
 import urllib.parse
 
-URL = os.getenv("KV_REST_API_URL") or os.getenv("UPSTASH_REDIS_REST_URL")
-TOKEN = os.getenv("KV_REST_API_TOKEN") or os.getenv("UPSTASH_REDIS_REST_TOKEN")
-if not URL and "upstash.io" in os.getenv("REDIS_URL", ""):
+def _env(*ends, has=""):
+    # Vercel bazani ulaganda nomga prefiks qo'shishi mumkin (masalan STORAGE_KV_REST_API_URL) — oxiri bo'yicha qidiramiz
+    return next((v for k, v in sorted(os.environ.items()) if v and has in v and k.endswith(ends)), None)
+
+
+URL = _env("KV_REST_API_URL", "REDIS_REST_URL")
+TOKEN = _env("KV_REST_API_TOKEN", "REDIS_REST_TOKEN")
+_raw = _env("REDIS_URL", "KV_URL", has="upstash.io")
+if not (URL and TOKEN) and _raw:
     # Upstash ba'zan faqat rediss://default:PAROL@xost:6379 beradi; REST xuddi shu xost va parol bilan ishlaydi
-    _u = urllib.parse.urlparse(os.environ["REDIS_URL"])
+    _u = urllib.parse.urlparse(_raw)
     URL, TOKEN = f"https://{_u.hostname}", urllib.parse.unquote(_u.password or "")
+if not TOKEN:
+    URL = None
+# Vercel'da bazasiz ishlamaydi: har so'rov boshqa server nusxasiga tushadi va xonalar "yo'qoladi"
+MISSING = bool(os.getenv("VERCEL")) and not URL
 MEM = {}
 _conns = {}
 

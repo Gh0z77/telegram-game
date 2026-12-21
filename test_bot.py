@@ -93,4 +93,14 @@ r = Req(bot.SECRET, json.dumps({"message": {"text": "/start", "chat": {"id": 5, 
 bot.handler.do_POST(r)
 out = json.loads(r.wfile.getvalue())
 assert out["method"] == "sendMessage" and out["chat_id"] == 5 and len(calls) == n and bot._reply is None
+# baza kalitlari: Vercel prefiks qo'shsa ham topiladi; Vercel'da bazasiz — ogohlantirish
+import importlib  # noqa: E402
+import _store  # noqa: E402
+os.environ.update(VERCEL="1", STORAGE_KV_REST_API_URL="https://a.upstash.io", STORAGE_KV_REST_API_TOKEN="t")
+importlib.reload(_store)
+assert (_store.URL, _store.TOKEN, _store.MISSING) == ("https://a.upstash.io", "t", False)
+for k in ("STORAGE_KV_REST_API_URL", "STORAGE_KV_REST_API_TOKEN"):
+    del os.environ[k]
+importlib.reload(_store)
+assert _store.URL is None and _store.MISSING
 print("Bot: hammasi joyida!")

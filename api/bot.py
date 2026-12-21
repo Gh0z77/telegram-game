@@ -183,4 +183,6 @@ class handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/plain; charset=utf-8")
         self.end_headers()
-        self.wfile.write("🤖 Bot ishlayapti".encode() if TOKEN else "⚠️ BOT_TOKEN qo'yilmagan".encode())
+        lines = ["🤖 Bot ishlayapti" if TOKEN else "⚠️ BOT_TOKEN qo'yilmagan",
+                 "⚠️ Baza (Upstash Redis) ulanmagan — xonalar yo'qoladi. README: 3-qadam" if db.MISSING else "🗄 Baza ulangan"]
+        self.wfile.write("\n".join(lines).encode())

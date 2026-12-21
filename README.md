@@ -36,6 +36,7 @@ So'ng `/setinline` → botingizni tanlang → `O'yin tanlang...` deb yozing (do'
 
 **3. Ombor qo'shing (bepul).** Vercel'da loyihangiz → **Storage** → **Create Database** → **Upstash for Redis** → loyihaga ulang.
 O'yinlar va chat shu yerda saqlanadi (Vercel funksiyalari har so'rovda yangidan ishga tushadi, xotirasi yo'q).
+**Bu qadamsiz do'st bilan o'ynash ishlamaydi:** xonalar "topilmadi" bo'lib yo'qoladi. Tekshirish: `https://SAYTINGIZ/api/bot` ochilganda «🗄 Baza ulangan» chiqishi kerak.
 
 **4. Tokenni qo'ying.** **Settings → Environment Variables** → nomi `BOT_TOKEN`, qiymati — BotFather bergan token.
 
