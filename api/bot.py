@@ -1,0 +1,175 @@
+"""Telegram bot (webhook). Vercel har bir xabarni shu funksiyaga yuboradi: /api/bot"""
+import hashlib
+import json
+import os
+import sys
+import traceback
+import urllib.error
+import urllib.request
+from http.server import BaseHTTPRequestHandler
+
+sys.path.insert(0, os.path.dirname(__file__))
+import _store as db  # noqa: E402
+from _games import GAMES, LINE  # noqa: E402
+
+TOKEN = os.getenv("BOT_TOKEN", "")
+SECRET = hashlib.sha256(TOKEN.encode()).hexdigest()[:32]  # Telegram'dan kelganini tekshirish uchun
+SITE = os.getenv("SITE_URL") or f"https://{os.getenv('VERCEL_PROJECT_PRODUCTION_URL', 'localhost')}"
+BOT_GAMES = {k: g for k, g in GAMES.items() if not g.live}  # jonli o'yinlar faqat saytda
+
+
+def tg(method, **data):
+    req = urllib.request.Request(f"https://api.telegram.org/bot{TOKEN}/{method}", data=json.dumps(data).encode(),
+                                 headers={"Content-Type": "application/json"})
+    try:
+        return json.load(urllib.request.urlopen(req, timeout=10))
+    except urllib.error.HTTPError as e:  # masalan "message is not modified"
+        return json.load(e)
+
+
+def kb(rows):
+    return {"inline_keyboard": [[{"text": t, "callback_data": d} for t, d in row] for row in rows]}
+
+
+def site_btn(private):
+    # web_app tugmasi faqat shaxsiy chatda ishlaydi, guruhda oddiy havola
+    return {"text": "🕹 3D/2D o'yinlar saytini ochish", **({"web_app": {"url": SITE}} if private else {"url": SITE})}
+
+
+def menu():
+    # har qatorda bitta o'yinning ikki varianti: chapda raqib bo'lib, o'ngda sherik bo'lib
+    btn = lambda g: (f"{g.emoji} {g.name}", f"j:{g.key}")  # noqa: E731
+    rows = [[btn(g), btn(BOT_GAMES[g.pair])] for g in BOT_GAMES.values() if not g.coop]
+    text = (f"🎮 <b>O'YINLAR MARKAZI</b>\n{LINE}\n"
+            f"Har bir o'yinning ikki turi bor:\n⚔️ <b>chapda</b> — raqib bo'lib\n🤝 <b>o'ngda</b> — sherik bo'lib, bir jamoada\n\n"
+            f"🏎 3D poyga, 💥 tanklar, 🏰 baza mudofaasi va boshqa jonli o'yinlar — saytda!\n\nO'yinni tanlang 👇")
+    return text, rows
+
+
+def top_text():
+    best = db.top()
+    medals = ["🥇", "🥈", "🥉"] + [f"{k}." for k in range(4, 11)]
+    lines = [f"{m} {s['name']} — <b>{s['w']}</b> g'alaba / {s['g']} o'yin" for m, s in zip(medals, best)]
+    return f"🏆 <b>REYTING</b>\n{LINE}\n" + ("\n".join(lines) or "Hali hech kim o'ynamadi. Birinchi bo'ling! 🚀")
+
+
+def on_message(m):
+    text, chat = m.get("text", ""), m["chat"]
+    if not text.startswith("/"):
+        return
+    command = text.split()[0].split("@")[0].lower()
+    send = lambda t, markup=None: tg("sendMessage", chat_id=chat["id"], text=t, parse_mode="HTML",  # noqa: E731
+                                     reply_markup=markup)
+    arg = text.split()[1] if len(text.split()) > 1 else ""
+    if command == "/start" and arg.startswith("r") and arg[1:].isalnum() and len(arg) <= 13:
+        g = db.load(f"room:{arg[1:]}")
+        if g is None:
+            return send("😕 Bu o'yin xonasi topilmadi yoki eskirgan.")
+        btn = {"text": f"{g.emoji} O'yinga kirish", **({"web_app": {"url": f"{SITE}/?room={arg[1:]}"}}
+                                                     if chat["type"] == "private" else {"url": f"{SITE}/?room={arg[1:]}"})}
+        host = g.players[0][1] if g.players else "Do'stingiz"
+        return send(f"🎮 <b>{host}</b> sizni <b>{g.emoji} {g.name}</b> o'yiniga chaqiryapti!\n\n<i>{g.rules}</i>",
+                    {"inline_keyboard": [[btn]]})
+    if command == "/start":
+        private = chat["type"] == "private"
+        rows = [[site_btn(private)], [{"text": "👥 Do'st bilan o'ynash", "switch_inline_query": ""}],
+                [{"text": "🎮 Bot o'yinlari", "callback_data": "menu"}, {"text": "🏆 Reyting", "callback_data": "top"}]]
+        name = m.get("from", {}).get("first_name", "do'st").replace("<", "").replace(">", "")
+        send(f"👋 Salom, <b>{name}</b>!\n{LINE}\n"
+             f"🎮 Bu yerda {len(GAMES)} ta o'yin bor: 3D poyga, kosmik jang, X-O, jang, viktorina...\n\n"
+             "⚔️ <b>Raqib bo'lib</b> — do'stingizni yenging\n🤝 <b>Sherik bo'lib</b> — birga g'alaba qozoning\n"
+             "💬 Saytdagi o'yinlarda chat ham bor!\n\n"
+             "<b>Qanday o'ynash:</b>\n"
+             "1️⃣ «Do'st bilan o'ynash» → do'stingiz chatini tanlang → o'yinni tanlang\n"
+             "2️⃣ Ikkalangiz «✅ Qo'shilish» ni bosing\n"
+             "3️⃣ 3D/2D o'yinlar uchun saytni oching 👇", {"inline_keyboard": rows})
+    elif command in ("/play", "/games", "/oyin"):
+        text, rows = menu()
+        send(text, kb(rows))
+    elif command == "/top":
+        send(top_text())
+
+
+def on_inline(q):
+    s = q.get("query", "").lower().strip()
+    res = []
+    for key, cls in BOT_GAMES.items():
+        if s and s not in cls.name.lower():
+            continue
+        text, rows = cls().view()
+        res.append({"type": "article", "id": key, "title": f"{cls.emoji} {cls.name}  ·  {'🤝 Sherik' if cls.coop else '⚔️ Raqib'}",
+                    "description": cls.rules, "reply_markup": kb(rows),
+                    "input_message_content": {"message_text": text, "parse_mode": "HTML"}})
+    tg("answerInlineQuery", inline_query_id=q["id"], results=res, cache_time=1, is_personal=True)
+
+
+def on_callback(q):
+    d, u = q.get("data", ""), q["from"]
+    answer = lambda t="", alert=False: tg("answerCallbackQuery", callback_query_id=q["id"], text=t, show_alert=alert)  # noqa: E731
+    if d == "top":
+        return answer(top_text().replace("<b>", "").replace("</b>", "")[:200], True)
+    if d == "menu":
+        answer()
+        text, rows = menu()
+        return tg("sendMessage", chat_id=q["message"]["chat"]["id"], text=text, parse_mode="HTML", reply_markup=kb(rows))
+
+    inline_id = q.get("inline_message_id")
+    key = inline_id or f"{q['message']['chat']['id']}:{q['message']['message_id']}"
+    with db.lock(key):
+        g = db.load(f"tg:{key}")
+        if d.startswith("j:"):
+            if d[2:] not in BOT_GAMES:
+                return answer()
+            if g is None or g.over:
+                g = BOT_GAMES[d[2:]]()
+            msg = g.join(u["id"], u.get("first_name", "O'yinchi"))
+        elif g is None:
+            return answer("Bu o'yin eskirgan. /play bilan yangisini boshlang 🙏", True)
+        elif g.idx(u["id"]) is None:
+            return answer("Siz bu o'yinda emassiz 👀", True)
+        elif d == "again":
+            g = type(g)(g.players[::-1])  # navbat almashadi
+            msg = "🔄 Yangi o'yin!"
+        elif g.over:
+            return answer("O'yin tugagan")
+        else:
+            try:
+                msg = g.move(g.idx(u["id"]), d)
+            except (ValueError, IndexError, KeyError):  # soxta callback_data
+                return answer()
+            if g.over:
+                db.record(g.players, g.winners)
+        db.save(f"tg:{key}", g)
+    answer(msg or "")
+    text, rows = g.view()
+    where = {"inline_message_id": inline_id} if inline_id else {"chat_id": q["message"]["chat"]["id"],
+                                                               "message_id": q["message"]["message_id"]}
+    tg("editMessageText", text=text, parse_mode="HTML", reply_markup=kb(rows), **where)
+
+
+def handle(update):
+    if "message" in update:
+        on_message(update["message"])
+    elif "inline_query" in update:
+        on_inline(update["inline_query"])
+    elif "callback_query" in update:
+        on_callback(update["callback_query"])
+
+
+class handler(BaseHTTPRequestHandler):
+    def do_POST(self):
+        if not TOKEN or self.headers.get("X-Telegram-Bot-Api-Secret-Token") != SECRET:
+            self.send_response(403)
+            return self.end_headers()
+        try:
+            handle(json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)))))
+        except Exception:  # Telegram xatoli xabarni qayta-qayta yubormasin
+            traceback.print_exc()
+        self.send_response(200)
+        self.end_headers()
+
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.end_headers()
+        self.wfile.write("🤖 Bot ishlayapti".encode() if TOKEN else "⚠️ BOT_TOKEN qo'yilmagan".encode())

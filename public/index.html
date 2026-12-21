@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0f0f13">
+  <title>O'yinlar — do'st bilan o'yna</title>
+  <meta name="description" content="3D poyga, tanklar, minora, baza mudofaasi, parkur va boshqa o'yinlar. Do'stingiz bilan raqib yoki sherik bo'lib o'ynang.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='9' fill='%237c5cff'/><circle cx='16' cy='16' r='6' fill='%23fff'/></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }</script>
+</head>
+<body>
+  <div class="glow" aria-hidden="true"></div>
+
+  <main id="hub">
+    <nav class="top">
+      <div class="brand"><span class="mark"></span>O'yinlar</div>
+      <label class="me" id="me">
+        <span class="ava" id="ava"></span>
+        <input id="name" maxlength="20" autocomplete="nickname" placeholder="Ismingiz" aria-label="Ismingiz">
+        <span class="tgname" id="tgname" hidden></span>
+      </label>
+    </nav>
+
+    <header class="hero">
+      <h1>Do'stingiz bilan<br><em>o'ynang.</em></h1>
+      <p>Har bir o'yinni raqib bo'lib ham, sherik bo'lib ham o'ynaysiz. Hammasida chat bor.</p>
+      <div class="tabs" role="tablist">
+        <span class="ink" aria-hidden="true"></span>
+        <button role="tab" class="on" data-f="all">Hammasi</button>
+        <button role="tab" data-f="3D">3D</button>
+        <button role="tab" data-f="2D">2D</button>
+        <button role="tab" data-f="classic">Klassik</button>
+      </div>
+    </header>
+
+    <section class="grid" id="grid"></section>
+
+    <section class="board-top">
+      <h2>Reyting</h2>
+      <ol id="top"></ol>
+      <p class="hint" id="tghint" hidden>Reytingga tushish uchun saytni Telegram bot orqali oching.</p>
+    </section>
+  </main>
+
+  <main id="room" hidden>
+    <header class="bar">
+      <button id="back" class="icon" aria-label="Orqaga"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <div id="title"></div>
+      <button id="mute" class="icon" aria-label="Ovoz"></button>
+      <button id="invite" class="soft">Taklif qilish</button>
+    </header>
+    <div class="room-body">
+      <section id="stage">
+        <div id="lobby" hidden>
+          <div class="wait"><i></i><i></i><i></i></div>
+          <b>Raqib kutilmoqda</b>
+          <p>Havolani do'stingizga yuboring — u kirishi bilan o'yin boshlanadi.</p>
+          <div class="link"><input id="link" readonly><button id="copy" class="soft">Nusxa</button></div>
+          <button id="share" class="primary">Telegram orqali yuborish</button>
+        </div>
+        <div id="board"><div id="btext"></div><div id="bgrid"></div></div>
+        <div id="live"></div>
+      </section>
+      <aside id="chat">
+        <div class="chat-head">Chat</div>
+        <div id="msgs"></div>
+        <div class="quick">
+          <button>😂</button><button>🔥</button><button>👏</button><button>😡</button><button>😎</button><button>GG</button>
+        </div>
+        <form id="cform"><input id="ctext" maxlength="200" placeholder="Xabar..." autocomplete="off"><button aria-label="Yuborish"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></form>
+      </aside>
+    </div>
+  </main>
+
+  <dialog id="mode">
+    <form method="dialog">
+      <div class="mode-head"><span class="ico" id="mode-ico"></span><b id="mode-name"></b><button class="icon" value="" aria-label="Yopish"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+      <div class="who" id="who"><button class="on" data-bot="0">👥 Do'st bilan</button><button data-bot="1">🤖 Kompyuter bilan</button></div>
+      <button class="opt pvp" id="opt-pvp"><span>⚔️ Raqib bo'lib</span><b></b><small></small></button>
+      <button class="opt coop" id="opt-coop"><span>🤝 Sherik bo'lib</span><b></b><small></small></button>
+    </form>
+  </dialog>
+  <div id="toast" role="status"></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

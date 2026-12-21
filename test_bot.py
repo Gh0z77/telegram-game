@@ -1,0 +1,86 @@
+"""Bot webhook'ini Telegram'siz sinaydi: py test_bot.py"""
+import os
+import sys
+
+os.environ["BOT_TOKEN"] = "123:TEST"
+sys.path.insert(0, "api")
+import bot  # noqa: E402
+
+calls = []
+bot.tg = lambda method, **d: calls.append((method, d)) or {"ok": True}
+ali, vali = {"id": 1, "first_name": "Ali"}, {"id": 2, "first_name": "Vali"}
+chat = {"id": -100, "type": "group"}
+
+bot.handle({"message": {"text": "/start", "chat": {"id": 1, "type": "private"}, "from": ali}})
+assert calls[-1][0] == "sendMessage" and "web_app" in calls[-1][1]["reply_markup"]["inline_keyboard"][0][0]
+bot.handle({"message": {"text": "/play@bot", "chat": chat, "from": ali}})
+keys = [b["callback_data"] for row in calls[-1][1]["reply_markup"]["inline_keyboard"] for b in row]
+assert "j:xo" in keys and "j:race" not in keys  # jonli o'yinlar faqat saytda
+
+bot.handle({"inline_query": {"id": "q", "query": "", "from": ali}})
+assert calls[-1][0] == "answerInlineQuery" and len(calls[-1][1]["results"]) == len(bot.BOT_GAMES)
+
+msg = {"chat": chat, "message_id": 7}
+cb = lambda u, d: bot.handle({"callback_query": {"id": "c", "from": u, "data": d, "message": msg}})  # noqa: E731
+cb(ali, "j:xo"); cb(vali, "j:xo")
+assert "Navbat" in calls[-1][1]["text"], calls[-1]
+cb(vali, "00"); assert calls[-2][1]["text"].startswith("⏳")  # navbat Alida
+for u, d in [(ali, "00"), (vali, "10"), (ali, "01"), (vali, "11"), (ali, "02")]:
+    cb(u, d)
+assert "Ali" in calls[-1][1]["text"] and "g'olib" in calls[-1][1]["text"]
+assert "Ali" in bot.top_text() and "1</b> g'alaba" in bot.top_text()
+cb({"id": 3, "first_name": "X"}, "again"); assert calls[-1][1]["show_alert"]  # begona odam
+
+
+# --- sayt: Telegram akkaunti bilan kirish (initData imzosi), umumiy reyting, /start r<xona> ---
+import hashlib, hmac, json, time, urllib.parse  # noqa: E401,E402
+import room  # noqa: E402
+
+
+def init_data(user, token="123:TEST", age=0):
+    d = {"auth_date": str(int(time.time()) - age), "query_id": "q", "user": json.dumps(user)}
+    check = "\n".join(f"{k}={v}" for k, v in sorted(d.items()))
+    secret = hmac.new(b"WebAppData", token.encode(), hashlib.sha256).digest()
+    return urllib.parse.urlencode({**d, "hash": hmac.new(secret, check.encode(), hashlib.sha256).hexdigest()})
+
+
+assert room.handle({"op": "me", "tg": init_data(vali)}) == {"tg": True, "name": "Vali"}
+assert room.handle({"op": "me", "tg": init_data(vali, token="9:FAKE"), "sid": "x" * 20, "name": "Soxta"})["tg"] is False
+assert room.handle({"op": "me", "tg": init_data(vali, age=90000), "sid": "x" * 20})["tg"] is False  # eskirgan
+s = room.handle({"op": "create", "game": "stack", "tg": init_data(vali)})
+rid = s["room"]
+room.handle({"op": "join", "room": rid, "data": "j:stack", "sid": "g" * 20, "name": "Mehmon"})
+assert room.handle({"op": "move", "room": rid, "data": "done:12", "tg": init_data(vali)})["msg"] is None
+r = room.handle({"op": "move", "room": rid, "data": "done:3", "sid": "g" * 20})
+assert r["over"] and r["winners"] == [0]
+top = {t["name"]: t for t in room.handle({"op": "top"})["top"]}
+assert top["Vali"]["w"] == 1 and "Mehmon" not in top  # botdagi Vali bilan bitta hisob, mehmon reytingga tushmaydi
+
+# kompyuter bilan mashq: natija o'yin qoidasi bilan, reytingga yozilmaydi
+j = room.handle({"op": "judge", "game": "race", "a": 80, "b": 95.5, "name": "Ali"})
+assert j["winners"] == [0] and "Robot" in j["text"]
+assert room.handle({"op": "judge", "game": "baseco", "a": 1015, "b": 700})["winners"] == []
+assert room.handle({"op": "judge", "game": "tank", "a": None, "b": 40})["winners"] == [1]  # chiqib ketgan — eng yomon natija
+assert "Robot" not in json.dumps(room.handle({"op": "top"}))
+
+bot.handle({"message": {"text": f"/start r{rid}", "chat": {"id": 2, "type": "private"}, "from": vali}})
+btn = calls[-1][1]["reply_markup"]["inline_keyboard"][0][0]
+assert btn["web_app"]["url"].endswith(f"/?room={rid}") and "Minora" in calls[-1][1]["text"]
+bot.handle({"message": {"text": "/start rzzz", "chat": {"id": 2, "type": "private"}, "from": vali}})
+assert "topilmadi" in calls[-1][1]["text"]
+
+
+class Req:  # webhook maxfiy kaliti tekshiruvi
+    def __init__(self, secret):
+        self.headers = {"X-Telegram-Bot-Api-Secret-Token": secret, "Content-Length": "2"}
+        self.rfile = __import__("io").BytesIO(b"{}")
+        self.code = None
+        self.send_response = lambda c: setattr(self, "code", c)
+        self.end_headers = lambda: None
+
+
+for secret, code in [("wrong", 403), (bot.SECRET, 200)]:
+    r = Req(secret)
+    bot.handler.do_POST(r)
+    assert r.code == code, (secret, r.code)
+print("Bot: hammasi joyida!")

@@ -1,0 +1,116 @@
+"""Ombor: Vercel'da Upstash Redis (REST), kompyuterda esa oddiy xotira.
+Vercel serverless funksiyalari har so'rovda yangidan ishga tushadi, shuning uchun o'yinlar shu yerda saqlanadi."""
+import base64
+import contextlib
+import json
+import os
+import pickle
+import time
+import urllib.parse
+import urllib.request
+
+URL = os.getenv("KV_REST_API_URL") or os.getenv("UPSTASH_REDIS_REST_URL")
+TOKEN = os.getenv("KV_REST_API_TOKEN") or os.getenv("UPSTASH_REDIS_REST_TOKEN")
+if not URL and "upstash.io" in os.getenv("REDIS_URL", ""):
+    # Upstash ba'zan faqat rediss://default:PAROL@xost:6379 beradi; REST xuddi shu xost va parol bilan ishlaydi
+    _u = urllib.parse.urlparse(os.environ["REDIS_URL"])
+    URL, TOKEN = f"https://{_u.hostname}", urllib.parse.unquote(_u.password or "")
+MEM = {}
+
+
+def pipe(*cmds):
+    if not URL:
+        return [_mem(*c) for c in cmds]
+    req = urllib.request.Request(URL.rstrip("/") + "/pipeline", data=json.dumps([[str(a) for a in c] for c in cmds]).encode(),
+                                 headers={"Authorization": f"Bearer {TOKEN}", "Content-Type": "application/json"})
+    out = []
+    for r in json.load(urllib.request.urlopen(req, timeout=10)):
+        if "error" in r:
+            raise RuntimeError(r["error"])
+        out.append(r["result"])
+    return out
+
+
+def cmd(*c):
+    return pipe(c)[0]
+
+
+def _rng(lst, a, b):
+    a, b = int(a), int(b)
+    a = max(0, len(lst) + a if a < 0 else a)
+    b = len(lst) + b if b < 0 else b
+    return lst[a:b + 1]
+
+
+def _mem(op, key=None, *a):
+    # shortcut: lokal sinov uchun Redis'ning kichik qismi, muddat (EX/PX) e'tiborsiz; Vercel'da haqiqiy Redis ishlaydi
+    op = op.upper()
+    if op == "GET":
+        return MEM.get(key)
+    if op == "MGET":
+        return [MEM.get(k) for k in (key, *a)]
+    if op == "SET":
+        if "NX" in a and key in MEM:
+            return None
+        MEM[key] = str(a[0])
+        return "OK"
+    if op == "DEL":
+        return int(MEM.pop(key, None) is not None)
+    if op == "INCR":
+        MEM[key] = str(int(MEM.get(key, 0)) + 1)
+        return int(MEM[key])
+    if op == "RPUSH":
+        MEM.setdefault(key, []).extend(map(str, a))
+        return len(MEM[key])
+    if op == "LTRIM":
+        MEM[key] = _rng(MEM.get(key, []), *a)
+        return "OK"
+    if op == "LRANGE":
+        return _rng(MEM.get(key, []), *a)
+    if op == "HSET":
+        MEM.setdefault(key, {})[a[0]] = str(a[1])
+        return 1
+    if op == "HGET":
+        return MEM.get(key, {}).get(a[0])
+    if op == "HGETALL":
+        return [x for kv in MEM.get(key, {}).items() for x in kv]
+    if op == "EXPIRE":
+        return 1
+    raise ValueError(op)
+
+
+@contextlib.contextmanager
+def lock(name):
+    """Ikki o'yinchi bir vaqtda bossa, holat yo'qolmasin."""
+    for _ in range(60):
+        if cmd("SET", f"lock:{name}", 1, "NX", "PX", 4000):
+            break
+        time.sleep(0.05)
+    try:
+        yield
+    finally:
+        cmd("DEL", f"lock:{name}")
+
+
+def load(key):
+    v = cmd("GET", key)
+    return pickle.loads(base64.b64decode(v)) if v else None  # faqat o'zimiz yozgan qiymatlar
+
+
+def save(key, obj, ttl=3 * 86400):
+    cmd("SET", key, base64.b64encode(pickle.dumps(obj)).decode(), "EX", ttl)
+
+
+def record(players, winners):
+    """Reyting: faqat Telegram akkauntlari (bot va saytdagi Telegram o'yinchilar bir xil id bilan)."""
+    for k, (uid, name) in enumerate(players):
+        if not str(uid).isdigit():
+            continue  # mehmon
+        s = json.loads(cmd("HGET", "stats", str(uid)) or '{"w": 0, "g": 0}')
+        s.update(name=name, g=s["g"] + 1, w=s["w"] + (k in winners))
+        cmd("HSET", "stats", str(uid), json.dumps(s, ensure_ascii=False))
+
+
+def top(n=10):
+    flat = cmd("HGETALL", "stats") or []
+    return sorted((json.loads(v) for v in flat[1::2]), key=lambda s: (-s["w"], s["g"]))[:n]
