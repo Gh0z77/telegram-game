@@ -3,6 +3,7 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { sfx, engine } from "./sfx.js";
+import { player } from "./net.js";
 
 const LAPS = 3, N = 800, HALF = 8, KERB = 1.4, WALL = HALF + KERB + 6, STEP = 1 / 120;
 const PAINT = [0xff5470, 0x4da3ff];
@@ -472,6 +473,7 @@ export function mount(el, ctx) {
   const car = { pos: startPos(me), vx: 0, vz: 0, h: Math.atan2(d0.x, d0.z), steer: 0, idx: s0, total: -10, boost: 0, done: 0, side: 0, grass: false, hit: 0, vF: 0, vL: 0, lap: 0, last: 0 };
   const opp = { pos: startPos(other), h: car.h, p: -10, v: 0, s: 0 };
   cars[other].position.copy(opp.pos);
+  const ghost = player({ angles: [2] }); // internetdagi raqibning yozib olingan yo'li
   cars[other].rotation.y = car.h;
 
   // ── kompyuter mashinasi (mashq rejimi): trassadagi "ideal chiziq" bo'ylab yuradi ──
@@ -776,6 +778,12 @@ export function mount(el, ctx) {
       flashText = ctx.coop ? `${ctx.names[other]} marrada! Endi siz` : `${ctx.names[other]} marraga yetdi!`;
     }
 
+    const gp = !bot && ghost.at(now, dt);
+    if (gp) {
+      opp.pos.set(gp[0], 0, gp[1]);
+      Object.assign(opp, { h: gp[2], p: gp[3], v: gp[4], s: gp[5] });
+    }
+
     // mashinalar ko'rinishi
     const c = cars[me];
     c.position.copy(car.pos);
@@ -791,9 +799,8 @@ export function mount(el, ctx) {
     c.flame.visible = car.boost > 0;
     c.flame.scale.setScalar(0.8 + Math.random() * 0.5);
     const o = cars[other];
-    if (bot) o.position.copy(opp.pos);
-    else o.position.lerp(opp.pos, ease(10));
-    o.rotation.y = bot ? opp.h : angLerp(o.rotation.y, opp.h, ease(10));
+    o.position.copy(opp.pos);
+    o.rotation.y = opp.h;
     o.wheels.forEach((w) => {
       w.w.rotation.x += (opp.v * dt) / 0.46;
       if (w.front) w.pivot.rotation.y = opp.s * 0.45;
@@ -941,20 +948,17 @@ export function mount(el, ctx) {
 
   return {
     fast: true,
-    get rt() {
-      return { x: +car.pos.x.toFixed(2), z: +car.pos.z.toFixed(2), h: +car.h.toFixed(3), p: car.total, v: +car.vF.toFixed(1), s: +car.steer.toFixed(2) };
+    rt: {},
+    get pose() {
+      return [+car.pos.x.toFixed(2), +car.pos.z.toFixed(2), +car.h.toFixed(3), car.total, +car.vF.toFixed(1), +car.steer.toFixed(2)];
     },
     update(s) {
       over = s.over;
       if (bot) return; // mashqda raqib shu yerda — kompyuter
-      const r = s.rt[other];
-      if (r && Number.isFinite(r.x) && Number.isFinite(r.z)) {
-        Object.assign(opp, { h: +r.h || 0, p: +r.p || 0, v: +r.v || 0, s: +r.s || 0 });
-        opp.pos.set(r.x, 0, r.z);
-      }
+      ghost.push(s.rt[other]?.tr);
     },
     get debug() {
-      return { car: { total: car.total, v: car.vF, side: car.side }, bot: bot && { total: bot.total, v: bot.v, side: bot.side, done: bot.done }, corners: corners.length };
+      return { car: { total: car.total, v: car.vF, side: car.side }, opp: [opp.pos.x, opp.pos.z, opp.p], bot: bot && { total: bot.total, v: bot.v, side: bot.side, done: bot.done }, corners: corners.length };
     },
     destroy() {
       cancelAnimationFrame(raf);

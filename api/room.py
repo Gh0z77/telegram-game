@@ -15,6 +15,7 @@ import _store as db  # noqa: E402
 from _games import GAMES  # noqa: E402
 
 TTL = 6 * 3600
+GONE = 30  # soniya: shuncha vaqt aloqasi yo'q o'yinchi chiqib ketgan hisoblanadi
 TOKEN = os.getenv("BOT_TOKEN", "")
 
 
@@ -43,18 +44,30 @@ def tg_user(init_data):
     return u if u.get("id") else None
 
 
-def state(rid, g, pid, after=0):
+def rt_keys(rid, g):
+    return [f"rt:{rid}:{p[0]}" for p in g.players]
+
+
+def state(rid, g, pid, after=0, chat_raw=None, rts=()):
     text, rows = g.view()
-    cmds = [("LRANGE", f"chat:{rid}", -50, -1)]
-    if g.players:
-        cmds.append(("MGET", *[f"rt:{rid}:{p[0]}" for p in g.players]))
-    chat_raw, *rts = db.pipe(*cmds)
+    if chat_raw is None:
+        chat_raw = db.cmd("LRANGE", f"chat:{rid}", -50, -1)
     chat = [{"id": m["id"], "n": m["n"], "t": m["t"], "mine": m["p"] == pid}
             for m in map(json.loads, chat_raw or []) if m["id"] > after]
     return {"room": rid, "game": g.key, "me": g.idx(pid), "ready": g.ready, "over": g.over, "winners": g.winners,
             "players": [p[1] for p in g.players], "text": text, "rows": rows, "chat": chat, "now": time.time(),
+            "v": g.v, "turn": g.turn if g.turns and g.ready and not g.over else None, "result": g.result,
+            "ui": g.ui(g.idx(pid)) if g.ready and not g.live else None,
             "live": {"seed": g.seed, "t0": g.t0, "res": g.res} if g.live and g.ready else None,
-            "rt": [json.loads(v) if v else None for v in (rts[0] if rts else [])]}
+            "rt": [json.loads(v) if v else None for v in rts]}
+
+
+def gone(rid, g, me):
+    """Men tugatdim, raqib esa GONE soniyadan beri jim — uni cheksiz kutmaymiz."""
+    if not (g.live and g.ready) or g.res[me] is None or time.time() < g.t0 + GONE:
+        return False
+    v = db.cmd("GET", rt_keys(rid, g)[1 - me])
+    return not v or time.time() - json.loads(v)["at"] > GONE
 
 
 def handle(b):
@@ -117,21 +130,29 @@ def handle(b):
                 msg = "Siz bu o'yinda emassiz 👀"
             elif op == "again":
                 if g.over:
-                    g = type(g)(g.players[::-1])
+                    v, g = g.v, type(g)(g.players[::-1])
+                    g.v = v
             elif not g.over:
+                data = str(b.get("data", ""))[:40]
                 try:
-                    msg = g.move(g.idx(pid), str(b.get("data", ""))[:40])
+                    if data == "timeout" and gone(rid, g, g.idx(pid)):
+                        g.timeout()
+                    else:
+                        msg = g.move(g.idx(pid), data)
                 except (ValueError, IndexError, KeyError):
                     msg = "?"
                 if g.over:
                     db.record(g.players, g.winners)
+            g.v += 1
             db.save(key, g, TTL)
         return {**state(rid, g, pid, int(b.get("after", 0))), "msg": msg}
 
-    g = db.load(key)
+    raw, chat_raw = db.pipe(("GET", key), ("LRANGE", f"chat:{rid}", -50, -1))
+    g = db.unpack(raw)
     if g is None:
         return {"error": "Xona topilmadi yoki eskirgan 😕"}
     if op == "chat":
+        chat_raw = None
         text = str(b.get("text", "")).strip()[:200]
         if text:
             n = db.cmd("INCR", f"chatn:{rid}")
@@ -139,11 +160,12 @@ def handle(b):
                     ("LTRIM", f"chat:{rid}", -50, -1), ("EXPIRE", f"chat:{rid}", TTL), ("EXPIRE", f"chatn:{rid}", TTL))
     elif op != "state":
         raise Bad("op")
-    rt = b.get("rt")
-    rt_json = json.dumps(rt) if isinstance(rt, dict) else ""
-    if rt_json and len(rt_json) <= 8000 and g.idx(pid) is not None:  # kesilgan JSON o'qilmay qoladi, shuning uchun kesmaymiz
-        db.cmd("SET", f"rt:{rid}:{pid}", rt_json, "EX", 120)
-    return state(rid, g, pid, int(b.get("after", 0)))
+    rt, rts = b.get("rt"), ()
+    if isinstance(rt, dict) and g.idx(pid) is not None:
+        rt_json = json.dumps({**rt, "at": round(time.time(), 2)})  # at — server vaqti: aloqa uzilganini shundan bilamiz
+        if len(rt_json) <= 8000:  # kesilgan JSON o'qilmay qoladi, shuning uchun kesmaymiz
+            rts = db.pipe(("SET", f"rt:{rid}:{pid}", rt_json, "EX", 120), ("MGET", *rt_keys(rid, g)))[1]
+    return state(rid, g, pid, int(b.get("after", 0)), chat_raw, rts)
 
 
 class handler(BaseHTTPRequestHandler):

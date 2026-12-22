@@ -2,6 +2,7 @@
 // Har kim o'z minorasini quradi, serverga faqat qavatlar soni boradi. ctx.bot — kompyuter bilan mashq.
 import * as THREE from "three";
 import { sfx } from "./sfx.js";
+import { player } from "./net.js";
 
 const H = 0.5, SIZE = 3, RANGE = 4.2, TOL = 0.09, MAX_T = 285, MAX_TIME = 300, TARGET = 50;
 const PCOL = ["#ff5470", "#4da3ff"];
@@ -257,7 +258,8 @@ export function mount(el, ctx) {
   el.append(hud);
   const [tl, tr, center, bottom, , flashEl, popEl] = hud.children;
   const bars = [...hud.querySelectorAll("[data-bar]")];
-  const opp = { f: 0, dead: false };
+  const opp = { f: 0, dead: false }, ghost = player({ steps: [0, 3] });
+  let oppRt = null;
   const r2 = (v) => Math.round(v * 100) / 100;
   const pack = (b) => [r2(b.x), r2(b.z), r2(b.w), r2(b.d)];
   function applyOpp(r) {
@@ -353,6 +355,12 @@ export function mount(el, ctx) {
     const now = ctx.now(), left = ctx.t0 - now;
     if (left <= 0 && !cur && !dead) spawn();
     while (acc >= STEP) { update(STEP, left <= 0 && now - ctx.t0 <= MAX_T); acc -= STEP; }
+    const gp = !bot && oppRt && ghost.at(now, 1 / 60);
+    if (gp) { // qavatlar va suzayotgan blok yozib olingan yo'l bo'yicha: blok tushgan payt minora ham o'sadi
+      const f = Math.min(gp[0], oppRt.f), base = oppRt.f + 1 - oppRt.b.length, b = oppRt.b.slice(0, Math.max(1, f + 1 - base)), top = b.at(-1);
+      const end = oppRt.dead && f === oppRt.f && gp[3] === 1;
+      applyOpp({ f, dead: end, b, m: end ? null : [gp[1], gp[2], top[2], top[3]] });
+    }
     if (bot) {
       applyOpp(botRt());
       if (!botSent && (bot.dead || now - ctx.t0 > MAX_T)) { botSent = true; ctx.finishBot?.(bot.tower.length - 1); }
@@ -396,12 +404,15 @@ export function mount(el, ctx) {
   return {
     fast: true,
     // b — oxirgi 40 blok [x,z,w,d], m — suzayotgan blok: raqib minorani ko'rib turishi uchun
+    get pose() { return cur || dead ? [floors(), cur ? r2(cur.x) : 0, cur ? r2(cur.z) : 0, dead ? 1 : 0] : null; },
     get rt() { return { f: floors(), dead, b: tower.slice(-40).map(pack), m: cur && !dead ? pack(cur) : null }; },
     update(s) {
       over = s.over;
       if (ctx.bot) return; // mashqda raqib — mahalliy robot
       const r = s.rt?.[other];
-      if (r) applyOpp(r);
+      if (!r || !Array.isArray(r.b) || !r.b.length) return;
+      oppRt = { f: r.f | 0, dead: !!r.dead, b: r.b };
+      ghost.push(r.tr);
     },
     destroy() {
       cancelAnimationFrame(raf);

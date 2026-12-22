@@ -3,6 +3,8 @@ import hashlib
 import json
 import os
 import sys
+import threading
+import time
 import traceback
 from http.server import BaseHTTPRequestHandler
 
@@ -20,12 +22,12 @@ def tg(method, **data):
     return json.loads(db.post(f"https://api.telegram.org/bot{TOKEN}/{method}", json.dumps(data).encode(), {})[1])
 
 
-_reply = None  # webhook paytida []: birinchi javob Telegram'ga HTTP javobning o'zida ketadi — bitta so'rov kam, bot tezroq
+_local = threading.local()  # webhook paytida []: birinchi javob Telegram'ga HTTP javobning o'zida ketadi — bitta so'rov kam, bot tezroq
 
 
 def reply(method, **data):
-    if _reply == []:
-        _reply.append({"method": method, **data})
+    if getattr(_local, "reply", None) == []:
+        _local.reply.append({"method": method, **data})
         return {"ok": True}
     return tg(method, **data)
 
@@ -144,10 +146,21 @@ def on_callback(q):
                 db.record(g.players, g.winners)
         db.save(f"tg:{key}", g)
     answer(msg or "")
-    text, rows = g.view()
     where = {"inline_message_id": inline_id} if inline_id else {"chat_id": q["message"]["chat"]["id"],
                                                                "message_id": q["message"]["message_id"]}
-    tg("editMessageText", text=text, parse_mode="HTML", reply_markup=kb(rows), **where)
+
+    def show(g):
+        text, rows = g.view()
+        tg("editMessageText", text=text, parse_mode="HTML", reply_markup=kb(rows), **where)
+    show(g)
+    if not g.over and len(getattr(g, "open", ())) == 2:  # juftlik: mos kelmagan kartalar o'zi yopiladi
+        time.sleep(1.5)
+        with db.lock(key):
+            now = db.load(f"tg:{key}")
+            if now and now.key == g.key and (now.moves, now.open) == (g.moves, g.open):  # shu orada hech kim yurmagan
+                now.hide()
+                db.save(f"tg:{key}", now)
+                show(now)
 
 
 def handle(update):
@@ -161,17 +174,16 @@ def handle(update):
 
 class handler(BaseHTTPRequestHandler):
     def do_POST(self):
-        global _reply
         if not TOKEN or self.headers.get("X-Telegram-Bot-Api-Secret-Token") != SECRET:
             self.send_response(403)
             return self.end_headers()
-        _reply = []
+        _local.reply = []
         try:
             handle(json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)))))
         except Exception:  # Telegram xatoli xabarni qayta-qayta yubormasin
             traceback.print_exc()
-        body = json.dumps(_reply[0]).encode() if _reply else b""
-        _reply = None
+        body = json.dumps(_local.reply[0]).encode() if _local.reply else b""
+        _local.reply = None
         self.send_response(200)
         if body:
             self.send_header("Content-Type", "application/json")

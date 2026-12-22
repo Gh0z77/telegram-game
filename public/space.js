@@ -5,6 +5,7 @@ import * as boom from "./vendor/pixelfx/fx/explosions/small-explosion.js";
 import * as spark from "./vendor/pixelfx/fx/impacts/hit-spark.js";
 import * as burst from "./vendor/pixelfx/fx/pickups/collect-burst.js";
 import { sfx } from "./sfx.js";
+import { player } from "./net.js";
 
 const W = 180, H = 320, LEN = 60, TARGET = 400;
 const SHIP = ["....a....", "...aba...", "...aba...", "..aabaa..", ".aaacaaa.", "aaacccaaa", "aa.c.c.aa", "a..d.d..a"];
@@ -107,6 +108,7 @@ export function mount(el, ctx) {
 
   // holat
   const ship = { x: W / 2 + (me ? 30 : -30), y: H - 40, lives: 3, inv: 0, score: 0, shield: false, dbl: 0 };
+  const ghost = player();
   const opp = { x: W / 2 + (me ? -30 : 30), y: H - 40, score: 0, lives: 3, tx: 0, ty: 0, seen: false };
   const bot = ctx.bot ? { x: opp.x, y: H - 40, lives: 3, inv: 0, score: 0, fireT: 0.3, aimT: 0, tx: opp.x, bullets: [], done: false } : null;
   if (bot) opp.seen = true;
@@ -301,8 +303,8 @@ export function mount(el, ctx) {
     while (oppShots.length && oppShots[0].y < -6) oppShots.shift();
     if (bot) Object.assign(opp, { x: bot.x, y: bot.y, tx: bot.x, ty: bot.y, score: bot.score, lives: bot.lives });
     else {
-      opp.x += (opp.tx - opp.x) * Math.min(1, dt * 10);
-      opp.y += (opp.ty - opp.y) * Math.min(1, dt * 10);
+      const gp = ghost.at(ctx.now(), dt);
+      if (gp) { [opp.x, opp.y] = gp; opp.seen = true; }
     }
     const ts = slow > 0 ? 0.35 : 1; // o'lganda sekinlashuv
     for (const p of parts) { p.x += p.vx * dt * ts; p.y += p.vy * dt * ts; p.life -= dt * ts; }
@@ -399,15 +401,16 @@ export function mount(el, ctx) {
 
   return {
     fast: true,
-    get rt() { return { x: Math.round(ship.x), y: Math.round(ship.y), s: ship.score, l: ship.lives, k: myKills.slice(-150) }; },
+    get pose() { return [+ship.x.toFixed(1), +ship.y.toFixed(1)]; },
+    get rt() { return { s: ship.score, l: ship.lives, k: myKills.slice(-150) }; },
     update(s) {
       over = !!s.over;
       if (bot) return; // mashqda raqib — mahalliy robot
       const r = s.rt?.[other];
       if (!r) return;
-      if (!opp.seen) { opp.x = r.x; opp.y = r.y; }
+      ghost.push(r.tr);
       if (opp.seen && r.l < opp.lives) part(opp.x, opp.y, 16, [SHIP_PAL[other].a, SHIP_PAL[other].d, "#ffe26b"], 80, 0.8); // raqib urildi
-      Object.assign(opp, { tx: r.x, ty: r.y, score: r.s, lives: r.l, seen: true });
+      Object.assign(opp, { score: r.s | 0, lives: r.l | 0 });
       const t = ctx.now() - ctx.t0;
       for (const id of r.k || []) {
         if (killed.has(id)) continue;

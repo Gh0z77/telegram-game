@@ -112,7 +112,7 @@ function makeBoard(tpl, seed, hk) {
   const R = rng(seed);
   const B = {
     hp: 20, max: 20, blvl: 1, gold: 120, cleared: 0, done: false, flash: 0, st: -99, horn: 0, alarmT: -9, snd: {}, fireT: 0, collapsed: false,
-    towers: new Map(), enemies: [], shots: [], puffs: [], texts: [], rings: [], queue: tpl.map((q) => ({ ...q })), clr: Array(WAVES).fill(false),
+    eid: 0, towers: new Map(), enemies: [], shots: [], puffs: [], texts: [], rings: [], queue: tpl.map((q) => ({ ...q })), clr: Array(WAVES).fill(false),
   };
   const puff = (x, y, n, cols, sp = 40, life = 0.45, g = 80) => {
     for (let k = 0; k < n; k++) B.puffs.push({ x, y, vx: (R() - 0.5) * sp, vy: (R() - 0.8) * sp, life: life * (0.6 + R() * 0.6), col: cols[k % cols.length], g, big: k % 3 === 0 });
@@ -167,7 +167,7 @@ function makeBoard(tpl, seed, hk) {
 
   function spawn(type, wv, hw = wv) {
     const e = ENEMY[type], hp = e.hp * (1 + 0.28 * Math.max(0, hw));
-    B.enemies.push({ type, wv, d: 0, hp, max: hp, slowF: 1, slowT: 0, x: PTS[0][0], y: PTS[0][1], bob: R() * 6, hf: 0 });
+    B.enemies.push({ type, wv, d: 0, hp, max: hp, slowF: 1, slowT: 0, id: ++B.eid, x: PTS[0][0], y: PTS[0][1], bob: R() * 6, hf: 0 });
     if (type === "boss") { hk.say("👑 Boss keldi!"); hk.snd("horn"); hk.shake(4); }
   }
 
@@ -405,7 +405,7 @@ export function mount(el, ctx) {
     finish: (v) => ctx.finishBot?.(v),
   }) : null;
   const myEv = [], seen = new Set();
-  const opp = { hp: null, w: 0, g: 0, mx: 20, tw: [], en: [], at: 0 };
+  const opp = { hp: null, w: 0, g: 0, mx: 20, tw: [], en: [], at: 0, pos: new Map(), sh: [], boom: [], cd: {} };
 
   // ── tugmalar ──
   const actions = [];
@@ -552,12 +552,40 @@ export function mount(el, ctx) {
     g.drawImage(map, 0, 0);
     drawCastle(Math.max(0, opp.hp ?? 1), opp.mx || 20, opp.hp === 0);
     for (const [i, k, lvl] of opp.tw) drawTower({ col: i % COLS, r: Math.floor(i / COLS), kind: KINDS[k], lvl, ang: -Math.PI / 2 }, st);
-    const dt = Math.min(0.4, (performance.now() - opp.at) / 1000);
-    for (const [d, k, hp, slow] of opp.en) {
-      const type = TYPES[k], dd = Math.min(LEN, d + ENEMY[type].sp * (slow ? 0.5 : 1) * dt);
-      const [x, y] = posAt(dd);
-      drawEnemy({ type, x, y, hp, max: 100, slowF: slow ? 0.5 : 1, bob: k, hf: 0 }, st);
+    const now = performance.now(), dt = Math.min(0.1, (now - (opp.last || now)) / 1000), age = Math.min(3, (now - opp.at) / 1000);
+    opp.last = now;
+    // har bir dushman o'z tezligida bir tekis yuradi, yangi xabar kelganda joyi sakramaydi — asta to'g'rilanadi
+    const live = new Map();
+    for (const [d, k, hp, slow, id] of opp.en) {
+      const type = TYPES[k], sp = ENEMY[type].sp * (slow ? 0.5 : 1), to = d + sp * age, was = opp.pos.get(id);
+      const dd = Math.min(LEN, was ? was.d + Math.max(0, sp * dt + (to - was.d - sp * dt) * Math.min(1, dt * 3)) : to);
+      const [x, y] = posAt(dd), e = { d: dd, type, x, y, hp, max: 100, slowF: slow ? 0.5 : 1, bob: id, hf: 0 };
+      live.set(id, e);
+      drawEnemy(e, st);
     }
+    for (const [id, e] of opp.pos) if (!live.has(id)) opp.boom.push({ x: e.x, y: e.y, t: 0 }); // o'ldirildi
+    opp.pos = live;
+    // minoralar o'qi: faqat ko'rinish uchun, eng oldindagi dushmanga
+    for (const [i, k, lvl] of opp.tw) {
+      const D = TOWER[KINDS[k]], tx = (i % COLS) * T + T / 2, ty = Math.floor(i / COLS) * T + T / 2 - 6;
+      if ((opp.cd[i] = (opp.cd[i] ?? 0) - dt) > 0) continue;
+      const tgt = [...live.values()].filter((e) => Math.hypot(e.x - tx, e.y - ty) < D.range[lvl - 1] + 6).sort((a, b) => b.d - a.d)[0];
+      if (!tgt) continue;
+      opp.cd[i] = D.rate[lvl - 1];
+      opp.sh.push({ x: tx, y: ty, tgt, t: 0, col: ["#f3e1b5", "#1c1c24", "#bff0ff"][k] ?? "#fff" });
+    }
+    for (const s of opp.sh) {
+      s.t += dt / 0.22;
+      g.fillStyle = s.col;
+      g.fillRect(Math.round(s.x + (s.tgt.x - s.x) * s.t) - 1, Math.round(s.y + (s.tgt.y - s.y) * s.t) - 1, 3, 3);
+    }
+    filterIn(opp.sh, (s) => s.t < 1);
+    for (const b of opp.boom) {
+      b.t += dt * 3;
+      g.strokeStyle = `rgba(255,210,63,${Math.max(0, 1 - b.t)})`;
+      g.beginPath(); g.arc(b.x, b.y, 2 + b.t * 9, 0, Math.PI * 2); g.stroke();
+    }
+    filterIn(opp.boom, (b) => b.t < 1);
   }
   function drawFx() {
     clearFrame(frame);
@@ -630,7 +658,7 @@ export function mount(el, ctx) {
     get rt() {
       // taxta surati — raqib/sherik o'yin tugagach shu orqali kuzatadi
       const tw = [...mine.towers.values()].map((t) => [t.col + t.r * COLS, KINDS.indexOf(t.kind), t.lvl]);
-      const en = mine.enemies.slice(0, 50).map((e) => [Math.round(e.d), TYPES.indexOf(e.type), Math.round((100 * e.hp) / e.max), e.slowF < 1 ? 1 : 0]);
+      const en = mine.enemies.slice(0, 50).map((e) => [Math.round(e.d), TYPES.indexOf(e.type), Math.round((100 * e.hp) / e.max), e.slowF < 1 ? 1 : 0, e.id]);
       return { hp: mine.hp, mx: mine.max, w: mine.waveNow(), g: mine.gold, ev: myEv.slice(-60), tw, en };
     },
     update(s) {

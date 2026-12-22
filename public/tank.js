@@ -3,6 +3,7 @@
 // Kompyuter bilan (ctx.bot): raqib/sherik — shu fayldagi robot, server rt ishlatilmaydi.
 import * as THREE from "three";
 import { sfx, engine } from "./sfx.js";
+import { player } from "./net.js";
 
 const A = 55.4, TR = 2.2, SPEED = 60, DMG = 20, LEN = 120, STEP = 1 / 120, BY = 1.8;
 const COLORS = [0xff5470, 0x4da3ff], CSS = ["#ff5470", "#4da3ff"];
@@ -434,6 +435,7 @@ export function mount(el, ctx) {
 
   const my = { x: SPAWN[me][0], z: SPAWN[me][1], h: tanks[me].rotation.y, v: 0, thr: 0, hp: 100, cd: 0, alive: true };
   const opp = { x: SPAWN[other][0], z: SPAWN[other][1], h: ot.rotation.y, hp: 100, dead: false };
+  const ghost = player({ angles: [2] }), shotQ = [], hitQ = []; // raqib harakati, o'qlari va zarbalari bir xil kechikish bilan ko'rsatiladi
   let oppRt = 100, oppDmg = 0; // raqib joni = min(o'zi aytgani, 100 - men bergan zarar) — kechikishsiz ko'rinadi
   const bot = ctx.bot ? { x: opp.x, z: opp.z, h: opp.h, v: 0, cd: 2, err: 0, think: 0, gx: 0, gz: 0, move: 0, stuck: 0, rev: 0, kills: 0, fin: false, shot: 0 } : null;
   const botFinish = (v) => { if (bot && !bot.fin) { bot.fin = true; ctx.finishBot?.(v); } };
@@ -724,6 +726,24 @@ export function mount(el, ctx) {
       if (c !== beepN) { beepN = c; sfx("beep"); }
     } else if (gt >= 0 && gt < 2 && beepN !== 0) { beepN = 0; sfx("go"); }
 
+    const gp = !bot && ghost.at(now, dt);
+    if (gp && !opp.dead) {
+      [opp.x, opp.z, opp.h] = gp;
+      for (let i = shotQ.length - 1; i >= 0; i--) if (now >= shotQ[i][5] + ghost.delay) {
+        const sh = shotQ.splice(i, 1)[0];
+        addBullet([...sh.slice(0, 5), now], 1);
+        muzzle(sh[1] - sh[3] * 3, sh[2] - sh[4] * 3, Math.atan2(sh[3], sh[4]), other);
+        ot.turret.position.z = -0.7;
+      }
+    }
+    // zarar o'q ko'zga tekkanda (ko'pi bilan 1.5 s keyin) yoziladi
+    for (let i = hitQ.length - 1; i >= 0; i--) {
+      const q = hitQ[i], fly = shotQ.some((s) => s[0] === q.id) || bullets.some((b) => b.own === 1 && b.id === q.id);
+      if (fly && now < q.till && gt < LEN - 0.2) continue;
+      hitQ.splice(i, 1);
+      damageMe(q.dmg);
+    }
+
     // dushmanlar: eng yaqin tirik tankka o'q uzadi
     const targets = [];
     if (my.alive && !finished) targets.push(my);
@@ -808,10 +828,9 @@ export function mount(el, ctx) {
       mt.turret.position.z += (-0.25 - mt.turret.position.z) * Math.min(1, dt * 10);
     }
     if (!opp.dead) {
-      const k = bot ? 1 : 1 - Math.exp(-10 * dt);
-      ot.position.x += (opp.x - ot.position.x) * k;
-      ot.position.z += (opp.z - ot.position.z) * k;
-      ot.rotation.y += angDiff(opp.h, ot.rotation.y) * k;
+      ot.position.x = opp.x;
+      ot.position.z = opp.z;
+      ot.rotation.y = opp.h;
       ot.turret.position.z += (-0.25 - ot.turret.position.z) * Math.min(1, dt * 10);
     }
     // izlar, chang, shikast tutuni/olovi
@@ -960,31 +979,30 @@ export function mount(el, ctx) {
     get debug() { return enemies.filter((e) => e.mesh && !e.dead).map((e) => [e.id, +e.x.toFixed(2), +e.z.toFixed(2)]); },
     get info() { return { me: my.hp, opp: opp.hp, x: my.x, z: my.z, h: my.h, ox: ot.position.x, oz: ot.position.z, alive: my.alive, oppDead: opp.dead, finished, bot: bot && { x: +bot.x.toFixed(1), z: +bot.z.toFixed(1), kills: bot.kills, fin: bot.fin }, parts: glow.list.length + smoke.list.length }; },
     get rt() {
-      const r = { x: +my.x.toFixed(2), z: +my.z.toFixed(2), h: +my.h.toFixed(3), hp: Math.max(0, my.hp), shots: myShots };
+      const r = { hp: Math.max(0, my.hp), shots: myShots };
       if (ctx.coop) r.k = myKills;
       else r.hits = myHits;
       return r;
     },
+    get pose() { return my.alive ? [+my.x.toFixed(2), +my.z.toFixed(2), +my.h.toFixed(3)] : null; },
     update(s) {
       over = !!s.over;
       if (bot) return; // robot rejimi: raqib shu yerda yashaydi
       const r = s.rt?.[other];
-      if (!r || ![r.x, r.z, r.h, r.hp].every(Number.isFinite)) return;
-      Object.assign(opp, { x: r.x, z: r.z, h: r.h });
+      if (!r || !Number.isFinite(r.hp)) return;
+      ghost.push(r.tr);
       oppRt = Math.max(0, Math.min(100, r.hp));
       const now = ctx.now();
       for (const sh of Array.isArray(r.shots) ? r.shots : []) {
         if (!Array.isArray(sh) || sh.length !== 6 || !sh.every(Number.isFinite) || seen.has(sh[0])) continue;
         seen.add(sh[0]);
-        if (now - sh[5] > 2.5) continue; // eskirganini o'tkazib yuboramiz
-        addBullet(sh, 1);
-        if (now - sh[5] < 0.6 && !opp.dead) { muzzle(ot.position.x, ot.position.z, Math.atan2(sh[3], sh[4]), other); ot.turret.position.z = -0.7; }
+        if (now - sh[5] < 3) shotQ.push(sh); // eskirganini o'tkazib yuboramiz
       }
       // raqib menga tekkanini aytdi — har bir o'q faqat bir marta
       if (!ctx.coop && Array.isArray(r.hits)) for (const h of r.hits) {
         if (!Array.isArray(h) || h.length !== 2 || !h.every(Number.isFinite) || gotHits.has(h[0])) continue;
         gotHits.add(h[0]);
-        damageMe(Math.max(0, Math.min(DMG, h[1])));
+        hitQ.push({ id: h[0], dmg: Math.max(0, Math.min(DMG, h[1])), till: now + 1.5 });
       }
       if (Array.isArray(r.k)) for (const id of r.k) if (byId.has(id)) kill(byId.get(id), null);
     },

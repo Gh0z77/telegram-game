@@ -13,15 +13,15 @@ def bar(hp, mx=100, n=10):
 
 
 def line_win(b, n, p):
-    """b — 2D ro'yxat; p — o'yinchi. n ta ketma-ket bormi?"""
+    """b — 2D ro'yxat; p — o'yinchi. n ta ketma-ket bo'lsa — o'sha kataklar, bo'lmasa []."""
     rows, cols = len(b), len(b[0])
     for r in range(rows):
         for c in range(cols):
             for dr, dc in ((0, 1), (1, 0), (1, 1), (1, -1)):
                 if all(0 <= r + dr * k < rows and 0 <= c + dc * k < cols and b[r + dr * k][c + dc * k] == p
                        for k in range(n)):
-                    return True
-    return False
+                    return [[r + dr * k, c + dc * k] for k in range(n)]
+    return []
 
 
 class Game:
@@ -29,6 +29,7 @@ class Game:
     coop = False   # True — sherik bo'lib, False — raqib bo'lib
     turns = True   # navbat bilanmi yoki bir vaqtda
     live = False   # True — faqat saytda (real vaqt)
+    v = 0          # har o'zgarishda oshadi: sayt kechikib kelgan eski javobni shu orqali taniydi
 
     def __init__(self, players=None):
         self.players = list(players or [])  # [(uid, ism)]
@@ -67,7 +68,11 @@ class Game:
     def status(self):
         if self.over:
             return self.result
-        return f"👉 Navbat: <b>{self.pname(self.turn)}</b>" if self.turns else ""
+        return f"🟢 NAVBAT: <b>{self.pname(self.turn)}</b> 👈" if self.turns else ""
+
+    def ui(self, i):
+        """Sayt uchun holat (matn emas, ma'lumot): i — so'ragan o'yinchi. Yashirin narsalar bu yerga qo'shilmaydi."""
+        return {}
 
     def vs(self, a="👤", b="👤"):
         if self.coop:
@@ -110,9 +115,14 @@ class Game:
 class TicTacToe(Game):
     key, name, emoji, rules = "xo", "X-O", "❌", "3 ta belgini bir qatorga tering!"
     SYM = ("❌", "⭕")
+    LINE_N = 3
+    put = ()  # oxirgi yurishda qo'yilgan kataklar (sherik rejimida: o'yinchi, keyin robot)
 
     def start(self):
         self.b = [[None] * 3 for _ in range(3)]
+
+    def ui(self, i):
+        return {"b": self.b, "put": self.put, "win": line_win(self.b, self.LINE_N, 0) or line_win(self.b, self.LINE_N, 1)}
 
     def board(self):
         rows = [[(self.SYM[v] if v is not None else "▫️", f"{r}{c}") for c, v in enumerate(row)]
@@ -126,6 +136,7 @@ class TicTacToe(Game):
         if self.b[r][c] is not None:
             return "Bu katak band 🚫"
         self.b[r][c] = i
+        self.put = [[r, c]]
         if line_win(self.b, 3, i):
             self.win(i)
         elif all(v is not None for row in self.b for v in row):
@@ -137,7 +148,9 @@ class TicTacToe(Game):
 class ConnectFour(Game):
     key, name, emoji, rules = "c4", "To'rtlik", "🔴", "Ustunga tosh tashlang. 4 tasini qatorga tering!"
     SYM = ("🔴", "🟡")
-    R, C = 6, 7
+    R, C, LINE_N = 6, 7, 4
+    put = ()
+    ui = TicTacToe.ui
 
     def start(self):
         self.b = [[None] * self.C for _ in range(self.R)]
@@ -156,6 +169,7 @@ class ConnectFour(Game):
         if r is None:
             return "Bu ustun to'lgan 🚫"
         self.b[r][c] = i
+        self.put = [[r, c]]
         if line_win(self.b, 4, i):
             self.win(i)
         elif all(v is not None for v in self.b[0]):
@@ -167,8 +181,13 @@ class ConnectFour(Game):
 class Nim(Game):
     key, name, emoji, rules = "nim", "Gugurt", "🔥", "Navbat bilan 1–3 ta gugurt oling. Oxirgisini olgan yutqazadi!"
 
+    took = ()  # oxirgi yurish: [[kim, nechta], ...]; kim = 2 — robot
+
     def start(self):
         self.n = 21
+
+    def ui(self, i):
+        return {"n": self.n, "took": self.took}
 
     def board(self):
         sticks = "\n".join("🔥" * min(7, self.n - k) for k in range(0, self.n, 7)) or "—"
@@ -183,6 +202,7 @@ class Nim(Game):
         if k > self.n:
             return "Shuncha gugurt yo'q"
         self.n -= k
+        self.took = [[i, k]]
         self.last = f"✋ {self.pname(i)} {k} ta oldi"
         if self.n == 0:
             self.win(1 - i)
@@ -195,6 +215,11 @@ class RoundGame(Game):
     turns = False
     target = 3
     buttons = []
+    rnd, shown = 0, None  # nechanchi raund va oxirgi ochilgan raund (sayt animatsiyasi uchun)
+
+    def ui(self, i):
+        return {"score": self.score, "target": self.target, "picked": [p is not None for p in self.pick],
+                "mine": self.pick[i] if i is not None else None, "rnd": self.rnd, "shown": self.shown}
 
     def start(self):
         self.score, self.pick = [0, 0], [None, None]
@@ -211,11 +236,14 @@ class RoundGame(Game):
         self.pick[i] = self.choose(d)
         if None in self.pick:
             return "✅ Qabul qilindi"
+        self.rnd += 1
+        self.shown = {"picks": self.pick}
         self.settle()
         self.pick = [None, None]
 
     def settle(self):
         w = self.decide(*self.pick)
+        self.shown["w"] = w
         self.last = self.describe(w)
         if w is not None:
             self.score[w] += 1
@@ -296,21 +324,35 @@ class Quiz(Game):
     key, name, emoji, rules = "quiz", "Viktorina", "🧠", "Kim birinchi to'g'ri javob bersa — ochko o'shaniki! 7 ta savol."
     turns = False
     total = 7
+    prev, at, picks = None, 0, {}
 
     def start(self):
         self.qs = self.make_qs()
         self.n, self.score, self.lives = 0, [0, 0], 3
         self.ask()
+        self.at = time.time() + 2.5
+
+    def ui(self, i):
+        return {"n": self.n, "total": self.total, "score": self.score, "lives": self.lives if self.coop else None,
+                "q": None if self.over else self.qs[self.n][0], "opts": self.opts, "at": self.at,
+                "locked": sorted(self.locked), "mine": self.picks.get(i), "prev": self.prev}
 
     def make_qs(self):
         return random.sample(QUESTIONS, self.total)
 
     def ask(self):
         q = self.qs[self.n]
-        self.ans, self.locked = q[1], set()
+        self.ans, self.locked, self.picks = q[1], set(), {}
         self.opts = random.sample(q[1:], 4)
 
+    def reveal(self):
+        # to'g'ri javob ~2 soniya ko'rsatiladi; keyingi savol ikkala ekranda bir vaqtda (at) ochiladi
+        self.prev = {"n": self.n, "q": self.qs[self.n][0], "opts": self.opts, "ans": self.opts.index(self.ans),
+                     "picks": [self.picks.get(0), self.picks.get(1)]}
+        self.at = time.time() + 2.4
+
     def next(self):
+        self.reveal()
         self.n += 1
         if self.n == self.total:
             self.end()
@@ -329,13 +371,25 @@ class Quiz(Game):
         if not self.over:
             text += f"❓ <b>Savol {self.n + 1}/{self.total}</b>\n{self.qs[self.n][0]}\n\n"
         text += f"{self.last}\n{self.status()}"
-        rows = [] if self.over else [[(o, f"a{k}") for k, o in enumerate(self.opts[r:r + 2], r)] for r in (0, 2)]
+        rows = [] if self.over else [[(o, f"a{k}:{self.n}") for k, o in enumerate(self.opts[r:r + 2], r)] for r in (0, 2)]
         return text, rows
 
+    def answer(self, d):
+        """"a2:5" → 5-savolga 2-variant. Savol almashib bo'lgan bo'lsa None: kech bosilgan javob keyingi savolga o'tib ketmasin."""
+        k, _, n = d[1:].partition(":")
+        if not 0 <= int(k) < 4:
+            raise ValueError(d)
+        return int(k) if not n or int(n) == self.n else None
+
     def move(self, i, d):
+        k = self.answer(d)
+        if k is None:
+            return "⏱ Ulgurmadingiz — keyingi savol"
         if i in self.locked:
             return "Siz bu savolga javob berib bo'ldingiz ❌"
-        if self.opts[int(d[1:])] == self.ans:
+        ok = self.opts[k] == self.ans
+        self.picks[i] = k
+        if ok:
             self.score[i] += 1
             self.last = f"✅ {self.pname(i)} topdi: <b>{self.ans}</b>"
             self.next()
@@ -387,6 +441,11 @@ class Duel(Game):
         self.hp, self.guard, self.heals = [100, 100], [False, False], [3, 3]
         self.last = "🔔 Jang boshlandi!"
 
+    ev = None  # oxirgi zarba (sayt animatsiyasi uchun)
+
+    def ui(self, i):
+        return {"hp": self.hp, "guard": self.guard, "heals": self.heals, "ev": self.ev}
+
     def board(self):
         lines = "\n\n".join(
             f"{'👉 ' if self.turn == k and not self.over else ''}<b>{self.pname(k)}</b> {'🛡' if self.guard[k] else ''}\n"
@@ -405,15 +464,18 @@ class Duel(Game):
             v = random.randint(12, 20)
             self.hp[i] = min(100, self.hp[i] + v)
             self.heals[i] -= 1
+            self.ev = {"by": i, "act": d, "heal": v}
             self.last = f"💚 {me} +{v} HP tikladi"
         elif d == "def":
             self.guard[i] = True
+            self.ev = {"by": i, "act": d}
             self.last = f"🛡 {me} himoyaga o'tdi (keyingi zarba ×½)"
         else:
             dmg = strike(d)
             if dmg and self.guard[j]:
                 dmg //= 2
             self.hp[j] = max(0, self.hp[j] - dmg)
+            self.ev = {"by": i, "act": d, "dmg": dmg, "blocked": self.guard[j]}
             self.last = f"{'💥' if d == 'pow' else '⚔️'} {me} → −{dmg} HP" if dmg else f"💨 {me} xato ketdi!"
             if not self.hp[j]:
                 return self.win(i)
@@ -424,6 +486,17 @@ class Memory(Game):
     key, name, emoji, rules = "memvs", "Juftlik dueli", "🃏", "Ikki karta oching. Juftini topsangiz — yana yurasiz. Ko'p juft topgan yutadi!"
     CARDS = ["🍎", "🍌", "🍇", "🍓", "🍒", "🍉", "🥝", "🍍"]
     limit = None
+    pair2 = None  # oxirgi ochilgan ikki karta: sayt ularni ko'rsatib, mos kelmasa o'zi yopadi
+
+    def ui(self, i):
+        up = [k in self.found or k in self.open or self.over for k in range(16)]
+        return {"cards": [c if u else None for c, u in zip(self.cards, up)], "found": sorted(self.found), "open": self.open,
+                "score": self.score, "moves": self.moves, "limit": self.limit, "pair": self.pair2}
+
+    def hide(self):
+        """Mos kelmagan ikki kartani yopadi (botda ham, saytda ham navbatdagi yurishni kutmasdan)."""
+        if len(self.open) == 2:
+            self.open = []
 
     def start(self):
         self.cards = random.sample(self.CARDS * 2, 16)
@@ -442,8 +515,9 @@ class Memory(Game):
         if e := self.need_turn(i):
             return e
         k = int(d[1:])
-        if len(self.open) == 2:
-            self.open = []
+        if not 0 <= k < 16:
+            raise ValueError(d)
+        self.hide()
         if k in self.found or k in self.open:
             return "Bu karta ochiq"
         self.open.append(k)
@@ -451,6 +525,7 @@ class Memory(Game):
             return
         a, b = self.open
         self.moves += 1
+        self.pair2 = {"c": [a, b], "e": [self.cards[a], self.cards[b]], "ok": self.cards[a] == self.cards[b], "by": i}
         if self.cards[a] == self.cards[b]:
             self.found |= {a, b}
             self.open = []
@@ -489,7 +564,12 @@ class QuizCoop(Quiz):
         return f"🤝 {self.pname(0)} + {self.pname(1)}\n❤️ Jon: {'❤️' * self.lives}{'🖤' * (3 - self.lives)}   ⭐ Ball: <b>{sum(self.score)}</b>"
 
     def move(self, i, d):
-        if self.opts[int(d[1:])] == self.ans:
+        k = self.answer(d)
+        if k is None:
+            return "⏱ Ulgurmadingiz — keyingi savol"
+        ok = self.opts[k] == self.ans
+        self.picks[i] = k
+        if ok:
             self.score[i] += 1
             self.last = f"✅ {self.pname(i)} topdi: <b>{self.ans}</b>"
             self.next()
@@ -497,6 +577,7 @@ class QuizCoop(Quiz):
         self.lives -= 1
         self.last = f"❌ {self.pname(i)} xato qildi. Javob: <b>{self.ans}</b>"
         if not self.lives:
+            self.reveal()
             self.team(False)
         else:
             self.next()
@@ -514,6 +595,11 @@ class Boss(Game):
     def start(self):
         self.hp, self.boss, self.heals, self.shield, self.t = [100, 100], self.BOSS, 4, False, 0
         self.last = "🐉 Ajdar uyg'ondi!"
+
+    ev = None
+
+    def ui(self, i):
+        return {"hp": self.hp, "boss": self.boss, "max": self.BOSS, "heals": self.heals, "shield": self.shield, "ev": self.ev}
 
     def board(self):
         lines = "\n".join(
@@ -535,13 +621,16 @@ class Boss(Game):
             v = 30 if not self.hp[j] else random.randint(18, 28)
             self.hp[j] = min(100, self.hp[j] + v)
             self.heals -= 1
+            self.ev = {"by": i, "act": d, "heal": v}
             log = f"💚 {me} sherigini +{v} davoladi"
         elif d == "def":
             self.shield = True
+            self.ev = {"by": i, "act": d}
             log = f"🛡 {me} jamoaga qalqon qo'ydi"
         else:
             dmg = strike(d)
             self.boss = max(0, self.boss - dmg)
+            self.ev = {"by": i, "act": d, "dmg": dmg}
             log = f"{'💥' if d == 'pow' else '⚔️'} {me} → Ajdar −{dmg}" if dmg else f"💨 {me} xato ketdi"
             if not self.boss:
                 self.last = log
@@ -555,6 +644,8 @@ class Boss(Game):
             dmg = random.randint(8, 15) // (2 if self.shield else 1)
             self.hp[k] = max(0, self.hp[k] - dmg)
             hits.append(f"{self.pname(k)} −{dmg}")
+            self.ev.setdefault("hits", []).append([k, dmg])
+        self.ev.update(rage=self.t % 4 == 0, blocked=self.shield)
         self.shield = False
         self.last = f"{log}\n{'🔥 Ajdar g’azabi! ' if self.t % 4 == 0 else '🐉 Ajdar: '}{', '.join(hits)}"
         if not any(self.hp):
@@ -585,6 +676,7 @@ class XOCoop(TicTacToe):
         if self.b[r][c] is not None:
             return "Bu katak band 🚫"
         self.b[r][c] = 0
+        self.put = [[r, c]]
         if line_win(self.b, 3, 0):
             return self.team(True)
         free = [(r, c) for r in range(3) for c in range(3) if self.b[r][c] is None]
@@ -600,6 +692,7 @@ class XOCoop(TicTacToe):
             return test
         rr, cc = robot_pick(free, wins_for(1), wins_for(0))
         self.b[rr][cc] = 1
+        self.put.append([rr, cc])
         self.last = "🤖 Robot ⭕ qo'ydi"
         if line_win(self.b, 3, 1):
             return self.team(False)
@@ -623,6 +716,7 @@ class C4Coop(ConnectFour):
         if r is None:
             return "Bu ustun to'lgan 🚫"
         self.b[r][c] = 0
+        self.put = [[r, c]]
         if line_win(self.b, 4, 0):
             return self.team(True)
         cols = [c for c in range(self.C) if self.b[0][c] is None]
@@ -638,7 +732,9 @@ class C4Coop(ConnectFour):
                 return ok
             return test
         rc = robot_pick(cols, wins_for(1), wins_for(0), mistake=0.2)
-        self.b[self.drop(rc)][rc] = 1
+        rr = self.drop(rc)
+        self.b[rr][rc] = 1
+        self.put.append([rr, rc])
         self.last = f"🤖 Robot {rc + 1}-ustunga tashladi"
         if line_win(self.b, 4, 1):
             return self.team(False)
@@ -658,6 +754,7 @@ class NimCoop(Nim):
         if k > self.n:
             return "Shuncha gugurt yo'q"
         self.n -= k
+        self.took = [[i, k]]
         if self.n == 0:
             self.last = f"✋ {self.pname(i)} oxirgisini oldi"
             return self.team(False)
@@ -665,6 +762,7 @@ class NimCoop(Nim):
         r = (self.n - 1) % 4 if random.random() > 0.35 else 0
         r = min(self.n, r or random.randint(1, 3))
         self.n -= r
+        self.took.append([2, r])
         self.last = f"✋ {self.pname(i)} {k} ta oldi · 🤖 Robot {r} ta oldi"
         if self.n == 0:
             return self.team(True)
@@ -684,10 +782,9 @@ class RoundCoop:
     def point(self, team, robot):
         self.score[0] += team
         self.score[1] += robot
-        if self.score[0] >= self.target:
-            self.team(True)
-        elif self.score[1] >= self.target:
-            self.team(False)
+        a, b = self.score
+        if max(a, b) >= self.target and a != b:  # 5:5 bo'lsa — hal qiluvchi raund
+            self.team(a > b)
 
 
 class RPSCoop(RoundCoop, RPS):
@@ -697,6 +794,7 @@ class RPSCoop(RoundCoop, RPS):
     def settle(self):
         bot = random.choice("rps")
         res = [0 if a == bot else 1 if self.BEATS[a] == bot else -1 for a in self.pick]
+        self.shown.update(bot=bot, res=res)
         mark = {1: "✅", 0: "➖", -1: "❌"}
         self.last = f"🤖 Robot: {self.E[bot]}\n" + "  ".join(f"{self.pname(k)} {self.E[a]}{mark[res[k]]}" for k, a in enumerate(self.pick))
         self.point(res.count(1), res.count(-1))
@@ -708,6 +806,7 @@ class DiceCoop(RoundCoop, Dice):
     def settle(self):
         bot = [random.randint(1, 6) for _ in range(4)]
         team = sum(map(sum, self.pick))
+        self.shown["bot"] = bot
         self.last = (f"🎲 Jamoa: {' + '.join(str(v) for p in self.pick for v in p)} = <b>{team}</b>\n"
                      f"🤖 Robot: {' + '.join(map(str, bot))} = <b>{sum(bot)}</b>")
         self.point(team > sum(bot), sum(bot) > team)
@@ -740,10 +839,14 @@ class Live(Game):
     def fmt(self, v):
         return f"{v:g}{self.unit}"
 
+    def timeout(self):
+        """Raqib chiqib ketgan: tugatmaganga eng yomon natija yoziladi."""
+        self.res = [self.worst if v is None else v for v in self.res]
+        self.decide(*self.res)
+
     def move(self, i, d):
-        if d == "timeout" and time.time() > self.t0 + self.max_time:  # raqib chiqib ketgan bo'lsa
-            self.res = [self.worst if v is None else v for v in self.res]
-            return self.decide(*self.res)
+        if d == "timeout" and time.time() > self.t0 + self.max_time:
+            return self.timeout()
         if self.res[i] is not None or not d.startswith("done:"):
             return
         v = float(d[5:])

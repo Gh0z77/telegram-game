@@ -77,7 +77,7 @@ py scripts/dev.py
 
 Testlar:
 ```powershell
-$env:PYTHONIOENCODING="utf-8"; py test_games.py; py test_bot.py
+$env:PYTHONIOENCODING="utf-8"; py test_games.py; py test_bot.py; node test_net.mjs
 ```
 
 ## Fayllar
@@ -87,7 +87,7 @@ $env:PYTHONIOENCODING="utf-8"; py test_games.py; py test_bot.py
 | `api/bot.py` | Telegram webhook — `/api/bot` |
 | `api/room.py` | Sayt API: xonalar, yurishlar, chat — `/api/room` |
 | `api/_store.py` | Upstash Redis (kompyuterda — oddiy xotira) |
-| `public/` | Sayt: `app.js` (lobbi, chat, Telegram kirish), 3D: `race.js`, `tank.js`, `stack.js`; 2D: `base.js`, `runner.js`, `space.js`; `sfx.js` — ovozlar |
+| `public/` | Sayt: `app.js` (lobbi, chat, Telegram kirish), `classic.js` (klassik o'yinlar taxtasi va animatsiyalari), `net.js` (raqibni silliq ko'rsatish), 3D: `race.js`, `tank.js`, `stack.js`; 2D: `base.js`, `runner.js`, `space.js`; `sfx.js` — ovozlar |
 | `public/vendor/pixelfx/` | [pixelfx](https://github.com/patch-gg/pixelfx) effektlari (MIT litsenziya, `LICENSE` va `NOTICE.md` ichida) |
 | `scripts/setup.mjs` | Deploy paytida botni ulaydi va bot nomini `public/config.json`ga yozadi (taklif havolalari uchun) |
 

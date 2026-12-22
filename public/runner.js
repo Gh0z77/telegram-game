@@ -5,6 +5,7 @@ import * as boom from "./vendor/pixelfx/fx/explosions/small-explosion.js";
 import * as spark from "./vendor/pixelfx/fx/impacts/hit-spark.js";
 import * as burst from "./vendor/pixelfx/fx/pickups/collect-burst.js";
 import { sfx } from "./sfx.js";
+import { player } from "./net.js";
 
 const W = 320, H = 180, GY = 150, M = 10, LEN = 90, MAX_TIME = 130, STEP = 1 / 120;
 const PCOL = ["#ff5470", "#4da3ff"];
@@ -127,6 +128,7 @@ export function mount(el, ctx) {
 
   // ── holat ──
   const p = { x: 40, y: GY, vy: 0, jumps: 0, ground: true, c: 0, dead: false, anim: 0, sq: 0, air: 0, coy: 0, buf: 0 };
+  const ghost = player({ steps: [2, 3] });
   const opp = { x: 4, y: GY, ty: GY, tx: 4, c: 0, v: 0, a: 0, dead: false, seen: false };
   const got = []; // men olgan tangalar (id) — sherik rejimida sherikda ham yo'qoladi
   const shared = new Set(); // sherik olganlari (u oldinda bo'lsa, hali yaratilmagan tangalar ham bo'lishi mumkin)
@@ -401,8 +403,8 @@ export function mount(el, ctx) {
       Object.assign(opp, { tx: (bot.x - 40) / M, ty: bot.y, c: bot.c, v: botValue(), a: bot.ground ? Math.floor(bot.anim) % 4 : 4, dead: bot.dead, seen: true });
       if (!bot.sent && (bot.dead || t >= LEN)) { bot.sent = true; ctx.finishBot?.(botValue()); }
     }
-    opp.x += (opp.tx - opp.x) * Math.min(1, real * 8);
-    opp.y += (opp.ty - opp.y) * Math.min(1, real * 12);
+    const gp = bot ? [opp.tx, opp.ty, opp.a, opp.dead] : ghost.at(ctx.now(), real);
+    if (gp) Object.assign(opp, { x: gp[0], tx: gp[0], y: gp[1], a: gp[2], dead: !!gp[3], seen: true });
     // yiqilgach — kamera raqib/sherikka o'tadi, trassa uning ostida davom etadi
     watching = done && !over && opp.seen && slow <= 0;
     const fx0 = watching ? opp.x * M + 40 : p.x;
@@ -430,15 +432,15 @@ export function mount(el, ctx) {
   return {
     fast: true,
     // v — natija, a — animatsiya kadri, g — oxirgi olingan tangalar (sherik rejimi uchun)
-    get rt() { return { x: +meters().toFixed(1), y: Math.round(p.y), c: p.c, v: value(), a: p.ground ? Math.floor(p.anim) % 4 : 4, dead: p.dead, g: ctx.coop ? got.slice(-30) : [] }; },
+    get pose() { return [+meters().toFixed(2), +p.y.toFixed(1), p.ground ? Math.floor(p.anim) % 4 : 4, p.dead ? 1 : 0]; },
+    get rt() { return { v: value(), g: ctx.coop ? got.slice(-30) : [] }; },
     update(s) {
       over = s.over;
       if (ctx.bot) return; // mashqda raqib — mahalliy robot
       const r = s.rt?.[other];
       if (!r) return;
-      if (!Number.isFinite(r.x) || !Number.isFinite(r.y)) return;
-      if (!opp.seen) { opp.x = r.x; opp.y = r.y; }
-      Object.assign(opp, { tx: r.x, ty: r.y, c: r.c | 0, v: r.v | 0, a: (r.a | 0) % 5, dead: !!r.dead, seen: true });
+      ghost.push(r.tr);
+      opp.v = r.v | 0;
       if (ctx.coop && Array.isArray(r.g)) for (const k of r.g) if (Number.isInteger(k)) shared.add(k);
     },
     destroy() {

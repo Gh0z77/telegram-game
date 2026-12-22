@@ -1,6 +1,8 @@
 // Sayt: o'yin tanlash, xona, chat. O'yin holati serverda (/api/room), brauzer uni tez-tez so'rab turadi.
 // Telegram ichida ochilsa — Telegram akkaunti bilan (initData'ni server imzo bo'yicha tekshiradi).
 import { sfx, audio } from "./sfx.js";
+import { classic } from "./classic.js";
+import { recorder } from "./net.js";
 
 const tg = window.Telegram?.WebApp;
 const initData = tg?.initData || "";
@@ -28,15 +30,23 @@ function loading(text) {
   if (text) $("#loading span").textContent = text;
 }
 
-let games = {}, S = null, room = null, chatAfter = 0, pollT = 0, live = null, liveSeed = 0, offset = 0, busy = false;
+let games = {}, S = null, room = null, chatAfter = 0, pollT = 0, live = null, liveSeed = 0, offset = 0, bestRtt = Infinity, busy = false;
+let table = null, rec = null, doneMsg = "", goneAt = 0, fails = 0;
 
 async function api(op, body = {}) {
+  const t0 = Date.now();
   const r = await fetch("/api/room", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ op, sid, tg: initData, name: nameInput.value.trim(), ...body }),
   });
-  return r.json();
+  const s = await r.json(), rtt = Date.now() - t0;
+  // server soati: eng tez kelgan javobdan olamiz. Har javobda qayta hisoblansa, jonli o'yinlarda vaqt oldinga-orqaga sakraydi
+  if (s.now && rtt < bestRtt - 5) {
+    bestRtt = rtt;
+    offset = s.now - (t0 + rtt / 2) / 1000;
+  }
+  return s;
 }
 
 function toast(t) {
@@ -165,14 +175,21 @@ function showRoom(text) {
   $("#hub").hidden = true;
   $("#room").hidden = false;
   $("#lobby").hidden = true;
-  $("#btext").innerHTML = $("#bgrid").innerHTML = "";
+  clearBoard();
   $("#title").textContent = "";
   loading(text);
+}
+
+function clearBoard() {
+  $("#btext").innerHTML = $("#bgrid").innerHTML = $("#bgrid").dataset.sig = $("#title").dataset.k = "";
+  table?.destroy();
+  table = null;
 }
 
 function enter(s) {
   if (s.error) return toast(s.error);
   room = s.room;
+  S = null;
   chatAfter = 0;
   $("#msgs").innerHTML = "";
   history.replaceState(null, "", `?room=${room}`);
@@ -188,9 +205,10 @@ function enter(s) {
 function leave() {
   loading(false);
   stopSolo();
-  room = null;
+  room = S = null;
   clearTimeout(pollT);
   unmount();
+  clearBoard();
   history.replaceState(null, "", location.pathname);
   swap(() => {
     $("#room").hidden = true;
@@ -203,30 +221,58 @@ function leave() {
 async function poll() {
   clearTimeout(pollT);
   if (!room) return;
-  try { apply(await api("state", { room, after: chatAfter, rt: live?.rt })); } catch {}
-  pollT = setTimeout(poll, live?.fast ? 160 : 1000);
+  try {
+    apply(await api("state", { room, after: chatAfter, rt: live ? { ...live.rt, tr: rec?.track } : undefined }));
+    fails = 0;
+  } catch {
+    if (++fails === 3) toast("📡 Internet uzildi — qayta ulanmoqda...");
+  }
+  clearTimeout(pollT);
+  // raqib yurishini kutayotganda tez-tez, o'z navbatimda va lobbida kamroq so'raymiz
+  pollT = setTimeout(poll, live?.fast ? (S?.over ? 1000 : 160) : S?.ready && !S.over && S.turn !== S.me ? 500 : 1200);
 }
 
 async function act(data) {
   haptic();
   const op = data.startsWith("j:") ? "join" : data === "again" ? "again" : "move";
   if (op === "join" && needName()) return;
-  const s = await api(op, { room, data, after: chatAfter });
-  toast(s.msg);
-  apply(s);
+  try {
+    const s = await api(op, { room, data, after: chatAfter });
+    if (!/^[✅❌]/.test(s.msg || "")) toast(s.msg); // to'g'ri/noto'g'ri — taxtaning o'zida ko'rinadi
+    apply(s);
+  } catch {
+    if (!live) toast("📡 Internet bilan muammo — qayta bosing");
+    if (S && table) table.update(S, games[S.game].coop, true); // oldindan qo'yilgan belgini qaytarib olamiz
+  }
 }
 
 function apply(s) {
   if (!room || s.room !== room) return s.error && (toast(s.error), leave());
   if (!liveLoading) loading(false);
+  for (const m of s.chat) if (m.id > chatAfter) addMsg(m);
+  if (S && s.v < S.v) return; // kechikib kelgan eski javob — taxtani orqaga qaytarmasin
   const wasOver = S?.over;
   S = s;
-  offset = s.now - Date.now() / 1000;
   const g = games[s.game];
-  $("#title").innerHTML = `${g.emoji} ${g.name}<small>${g.coop ? "Sherik bo'lib" : "Raqib bo'lib"}</small>`;
+  if ($("#title").dataset.k !== s.game) {
+    $("#title").dataset.k = s.game;
+    $("#title").innerHTML = `${g.emoji} ${g.name}<small>${g.coop ? "Sherik bo'lib" : "Raqib bo'lib"}</small>`;
+    $("#lobby b").textContent = g.coop ? "Sherik kutilmoqda" : "Raqib kutilmoqda";
+  }
   // startapp — Telegram o'yinni darrov ochadi; Main Mini App yoqilmagan bo'lsa, start — avval botga
   $("#link").value = bot ? `https://t.me/${bot}?${botApp ? "startapp" : "start"}=r${room}` : `${location.origin}/?room=${room}`;
   $("#lobby").hidden = s.ready || s.me === null;
+
+  if (s.ui) { // klassik o'yin: taxta o'zi faqat o'zgargan joyini yangilaydi
+    $("#btext").innerHTML = $("#bgrid").innerHTML = $("#bgrid").dataset.sig = $("#room").className = "";
+    table ||= classic($("#table"), {
+      send: act, toast, haptic, now: serverNow, again: () => act("again"),
+      end: (x) => x.me !== null && cheer(x.winners.includes(x.me), !x.winners.length && !g.coop),
+    });
+    return table.update(s, g.coop);
+  }
+  table?.destroy();
+  table = null;
 
   // birinchi ikki qator (o'yin nomi va chiziq) sarlavhada bor
   $("#btext").innerHTML = s.ready || s.me === null ? s.text.split("\n").slice(2).join("\n").trim() : "";
@@ -234,7 +280,6 @@ function apply(s) {
   const sig = JSON.stringify(s.rows) + s.me;
   if (grid.dataset.sig !== sig) {
     grid.dataset.sig = sig;
-    grid.className = { xo: "square", xoco: "square", memvs: "square", memco: "square", c4: "c4", c4co: "c4" }[s.game] || "";
     grid.innerHTML = "";
     let n = 0;
     for (const row of s.rows) {
@@ -252,7 +297,6 @@ function apply(s) {
     }
   }
 
-  for (const m of s.chat) addMsg(m);
   if (s.over && !wasOver && s.me !== null) cheer(s.winners.includes(s.me), s.text.includes("Durang"));
 
   const el = $("#room");
@@ -261,8 +305,20 @@ function apply(s) {
   if (playing && s.live.seed !== liveSeed) mount(s);
   if (!playing) unmount();
   live?.update(s);
+  if (playing && live && !s.over) watchdog(s);
   el.classList.toggle("playing", playing && !s.over);
   el.classList.toggle("result", playing && s.over);
+}
+
+const serverNow = () => Date.now() / 1000 + offset;
+
+function watchdog(s) {
+  const mine = s.live.res[s.me], r = s.rt[1 - s.me];
+  if (Date.now() < goneAt) return;
+  goneAt = Date.now() + 4000;
+  if (doneMsg && mine === null) act(doneMsg); // natija yo'lda yo'qolgan bo'lsa — qayta yuboramiz
+  // men tugatdim, raqib esa 30 soniyadan beri jim: chiqib ketgan (server ham buni o'zi tekshiradi)
+  else if (mine !== null && s.rt.length && s.now > s.live.t0 + 30 && (!r || s.now - r.at > 30)) act("timeout");
 }
 
 let liveLoading = false;
@@ -284,17 +340,20 @@ async function mount(s) {
     me: s.me,
     names: S.players.map((n) => new DOMParser().parseFromString(n, "text/html").body.textContent),
     coop: games[s.game].coop,
-    now: () => Date.now() / 1000 + offset,
-    finish: (v) => act(`done:${v}`),
+    now: serverNow,
+    finish: (v) => { goneAt = Date.now() + 4000; act(doneMsg = `done:${v}`); },
     timeout: () => act("timeout"),
   });
+  if (live.pose) rec = recorder(() => live?.pose, serverNow);
   live.update(S);
 }
 
 function unmount() {
+  rec?.stop();
   live?.destroy();
-  live = null;
+  live = rec = null;
   liveSeed = 0;
+  doneMsg = "";
   $("#live").classList.remove("on");
   $("#live").innerHTML = "";
 }
@@ -318,7 +377,7 @@ async function say(text) {
   text = text.trim();
   if (!text || !room) return;
   if (needName()) return;
-  apply(await api("chat", { room, text, after: chatAfter }));
+  try { apply(await api("chat", { room, text, after: chatAfter })); } catch { toast("📡 Xabar yuborilmadi"); }
 }
 $("#cform").onsubmit = (e) => {
   e.preventDefault();
@@ -380,9 +439,7 @@ async function startSolo(key) {
     $("#room").hidden = false;
     $("#room").className = "live-game playing solo";
     $("#lobby").hidden = true;
-    $("#btext").innerHTML = "";
-    $("#bgrid").innerHTML = "";
-    $("#bgrid").dataset.sig = "";
+    clearBoard();
     $("#title").innerHTML = `${g.emoji} ${g.name}<small>🤖 Kompyuter bilan · ${g.coop ? "sherik" : "raqib"}</small>`;
   });
   tg?.BackButton?.show();

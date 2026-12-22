@@ -26,22 +26,28 @@ if not TOKEN:
 # Vercel'da bazasiz ishlamaydi: har so'rov boshqa server nusxasiga tushadi va xonalar "yo'qoladi"
 MISSING = bool(os.getenv("VERCEL")) and not URL
 MEM = {}
-_conns = {}
+_conns = {}  # xost → bo'sh ulanishlar; bir ulanishni bir vaqtda faqat bitta so'rov ishlatadi (Vercel so'rovlarni parallel beradi)
 
 
 def post(url, body, headers):
     """HTTPS POST, ulanish qayta ishlatiladi: har so'rovda yangi TLS ulanish ochish ~0.1–0.3 s yeydi."""
     u = urllib.parse.urlparse(url)
     for attempt in (0, 1):
-        c = _conns.get(u.netloc) or _conns.setdefault(u.netloc, http.client.HTTPSConnection(u.netloc, timeout=10))
+        idle = _conns.setdefault(u.netloc, [])
+        try:
+            c = idle.pop()
+        except IndexError:
+            c = http.client.HTTPSConnection(u.netloc, timeout=10)
         try:
             c.request("POST", u.path or "/", body=body, headers={**headers, "Content-Type": "application/json"})
             r = c.getresponse()
-            return r.status, r.read()
+            out = r.status, r.read()
+            idle.append(c)
+            return out
         except (http.client.HTTPException, OSError):
             # shortcut: eskirgan ulanish yopilgan bo'lsa bir marta qayta urinamiz (server so'rovni olmagan bo'ladi)
             c.close()
-            _conns.pop(u.netloc, None)
+            idle.clear()
             if attempt:
                 raise
 
@@ -122,9 +128,12 @@ def lock(name):
         cmd("DEL", f"lock:{name}")
 
 
-def load(key):
-    v = cmd("GET", key)
+def unpack(v):
     return pickle.loads(base64.b64decode(v)) if v else None  # faqat o'zimiz yozgan qiymatlar
+
+
+def load(key):
+    return unpack(cmd("GET", key))
 
 
 def save(key, obj, ttl=3 * 86400):

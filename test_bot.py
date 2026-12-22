@@ -24,13 +24,26 @@ assert calls[-1][0] == "answerInlineQuery" and len(calls[-1][1]["results"]) == l
 msg = {"chat": chat, "message_id": 7}
 cb = lambda u, d: bot.handle({"callback_query": {"id": "c", "from": u, "data": d, "message": msg}})  # noqa: E731
 cb(ali, "j:xo"); cb(vali, "j:xo")
-assert "Navbat" in calls[-1][1]["text"], calls[-1]
+assert "NAVBAT" in calls[-1][1]["text"], calls[-1]
 cb(vali, "00"); assert calls[-2][1]["text"].startswith("⏳")  # navbat Alida
 for u, d in [(ali, "00"), (vali, "10"), (ali, "01"), (vali, "11"), (ali, "02")]:
     cb(u, d)
 assert "Ali" in calls[-1][1]["text"] and "g'olib" in calls[-1][1]["text"]
 assert "Ali" in bot.top_text() and "1</b> g'alaba" in bot.top_text()
 cb({"id": 3, "first_name": "X"}, "again"); assert calls[-1][1]["show_alert"]  # begona odam
+
+# juftlik: mos kelmagan ikki karta keyingi yurishni kutmasdan o'zi yopiladi
+bot.time = type("T", (), {"sleep": staticmethod(lambda s: None)})
+msg["message_id"] = 8
+cb(ali, "j:memvs"); cb(vali, "j:memvs")
+cards = bot.db.load("tg:-100:8").cards
+b = next(k for k in range(1, 16) if cards[k] != cards[0])
+n = len(calls)
+cb(ali, "m0"); cb(ali, f"m{b}")
+shown = [sum(x["text"] != "❔" for row in d["reply_markup"]["inline_keyboard"] for x in row)
+         for m, d in calls[n:] if m == "editMessageText"]
+assert shown == [1, 2, 0], shown
+assert bot.db.load("tg:-100:8").turn == 1
 
 
 # --- sayt: Telegram akkaunti bilan kirish (initData imzosi), umumiy reyting, /start r<xona> ---
@@ -92,7 +105,7 @@ n = len(calls)
 r = Req(bot.SECRET, json.dumps({"message": {"text": "/start", "chat": {"id": 5, "type": "private"}, "from": {"first_name": "Ali"}}}).encode())
 bot.handler.do_POST(r)
 out = json.loads(r.wfile.getvalue())
-assert out["method"] == "sendMessage" and out["chat_id"] == 5 and len(calls) == n and bot._reply is None
+assert out["method"] == "sendMessage" and out["chat_id"] == 5 and len(calls) == n and bot._local.reply is None
 # baza kalitlari: Vercel prefiks qo'shsa ham topiladi; Vercel'da bazasiz — ogohlantirish
 import importlib  # noqa: E402
 import _store  # noqa: E402
