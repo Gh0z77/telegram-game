@@ -428,7 +428,17 @@ class MathRace(Quiz):
 ACTS = {"atk": "⚔️ Hujum", "pow": "💥 Kuchli zarba", "def": "🛡 Himoya", "heal": "💚 Davolash"}
 
 
-def strike(kind):
+CRIT = {str(q) for q in range(88, 101)}
+
+
+def strike(d):
+    """"atk" / "pow" — botda tasodifiy; saytda "atk:87" — o'yinchi zarbani qanchalik aniq mo'ljallagani (0–100)."""
+    kind, _, q = d.partition(":")
+    if q:
+        q = max(0, min(100, int(q))) / 100
+        if kind == "atk":
+            return 10 + round(10 * q) + random.randint(0, 2)
+        return 0 if q < .55 else 24 + round((q - .55) / .45 * 14)
     if kind == "atk":
         return random.randint(12, 20)
     return random.randint(25, 38) if random.random() < 0.55 else 0
@@ -475,7 +485,8 @@ class Duel(Game):
             if dmg and self.guard[j]:
                 dmg //= 2
             self.hp[j] = max(0, self.hp[j] - dmg)
-            self.ev = {"by": i, "act": d, "dmg": dmg, "blocked": self.guard[j]}
+            crit, d = d.partition(":")[2] in CRIT, d[:3]
+            self.ev = {"by": i, "act": d, "dmg": dmg, "blocked": self.guard[j], "crit": crit}
             self.last = f"{'💥' if d == 'pow' else '⚔️'} {me} → −{dmg} HP" if dmg else f"💨 {me} xato ketdi!"
             if not self.hp[j]:
                 return self.win(i)
@@ -630,7 +641,8 @@ class Boss(Game):
         else:
             dmg = strike(d)
             self.boss = max(0, self.boss - dmg)
-            self.ev = {"by": i, "act": d, "dmg": dmg}
+            crit, d = d.partition(":")[2] in CRIT, d[:3]
+            self.ev = {"by": i, "act": d, "dmg": dmg, "crit": crit}
             log = f"{'💥' if d == 'pow' else '⚔️'} {me} → Ajdar −{dmg}" if dmg else f"💨 {me} xato ketdi"
             if not self.boss:
                 self.last = log
@@ -961,11 +973,40 @@ class RunnerCoop(Runner):
         self.result += f"\n🏃 Jami: <b>{a + b:g}</b> / {self.TARGET} m"
 
 
+def timed(key, dim, name, emoji, rules, co_name, co_emoji, co_rules, unit, target, max_time):
+    """Vaqtga o'ynaladigan juftlik: raqib rejimida ko'p ochko yutadi, sherik rejimida ikkalasi birga target'ga yetadi."""
+    a = type(key.title(), (Live,), dict(key=key, dim=dim, file=key, name=name, emoji=emoji, rules=rules, unit=unit, max_time=max_time))
+
+    def decide(self, x, y):
+        self.team(x + y >= target)
+        self.result += f"\n{emoji} Jami: <b>{x + y:g}</b> / {target}{unit}"
+    b = type(key.title() + "Coop", (a,), dict(key=key + "co", name=co_name, emoji=co_emoji, rules=co_rules.format(target), coop=True,
+                                              target=target, decide=decide))
+    globals().update({c.__name__: c for c in (a, b)})  # bazaga pickle bilan saqlanadi — klass modul ichida nomi bilan topilishi shart
+    return a, b
+
+
+# yangi o'yinlar: public/<key>.js (max_time = o'yin vaqti + 20 s)
+TIMED = [
+    timed("hoop", "3D", "3D Basketbol", "🏀", "To'pni torting va savatga oting! Toza tushsa 3 ochko, ketma-ket tushsa — olov 🔥",
+          "Basket jamoasi", "⛹️", "Birgalikda 60 soniyada {} ochko to'plang!", " ochko", 70, 80),
+    timed("zombi", "3D", "3D Zombi", "🧟", "Yuring, qurol o'zi otadi. 80 soniyada kim ko'p zombini yo'q qiladi?",
+          "Zombi ovchilari", "🔦", "Yelkama-yelka turib {} ochkolik zombini yo'q qiling!", " ochko", 220, 100),
+    timed("plane", "3D", "3D Samolyot", "✈️", "Halqalardan uchib o'ting! Ketma-ket 5 ta — turbo tezlik. To'siqlarga urilmang.",
+          "Qanotdoshlar", "🛩️", "Ikkalangiz halqalardan jami {} ochko yig'ing!", " ochko", 600, 90),
+    timed("snake", "2D", "Ilon jangi", "🐍", "Sharchalarni yeb kattalashing, birovning tanasiga urilmang! Eng uzun ilon yutadi.",
+          "Ilonlar jamoasi", "🐲", "Ikkala ilon birga {} uzunlikka yeting!", "", 220, 95),
+    timed("slice", "2D", "Meva kesar", "🍉", "Mevalarni barmoq bilan kesing, bombaga tegmang! 3 tasini birdan kessangiz — kombo.",
+          "Mevazor jamoasi", "🥝", "Birgalikda 60 soniyada {} ochkolik meva kesing!", " ochko", 220, 80),
+    timed("hop", "2D", "Osmonga sakra", "🐸", "Qurbaqani taxtadan taxtaga sakrating — kim balandroq chiqadi?",
+          "Bulut jamoasi", "☁️", "Ikkalangiz jami {} metr balandlikka chiqing!", " m", 400, 95),
+]
+
 for _g, _d, _f in ((Race, "3D", "race"), (Space, "2D", "space")):
     _g.dim, _g.file = _d, _f
 
 # har bir o'yinning ikki varianti: (raqib bo'lib, sherik bo'lib) — sayt ularni bitta kartada ko'rsatadi
-PAIRS = [(Race, RaceCoop), (Tank, TankCoop), (Stack, StackCoop), (Runner, RunnerCoop), (Space, SpaceCoop),
+PAIRS = TIMED + [(Race, RaceCoop), (Tank, TankCoop), (Stack, StackCoop), (Runner, RunnerCoop), (Space, SpaceCoop),
          (Base, BaseCoop), (TicTacToe, XOCoop), (ConnectFour, C4Coop), (RPS, RPSCoop), (Dice, DiceCoop),
          (Nim, NimCoop), (Quiz, QuizCoop), (MathRace, MathCoop), (Duel, Boss), (Memory, MemoryCoop)]
 for _a, _b in PAIRS:

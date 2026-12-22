@@ -21,5 +21,6 @@ class H(http.server.SimpleHTTPRequestHandler):
         pass
 
 
+http.server.ThreadingHTTPServer.request_queue_size = 128  # bir nechta oynada birdan sinash uchun
 print("http://localhost:8000")
 http.server.ThreadingHTTPServer(("127.0.0.1", 8000), H).serve_forever()

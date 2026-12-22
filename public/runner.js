@@ -434,6 +434,7 @@ export function mount(el, ctx) {
     // v — natija, a — animatsiya kadri, g — oxirgi olingan tangalar (sherik rejimi uchun)
     get pose() { return [+meters().toFixed(2), +p.y.toFixed(1), p.ground ? Math.floor(p.anim) % 4 : 4, p.dead ? 1 : 0]; },
     get rt() { return { v: value(), g: ctx.coop ? got.slice(-30) : [] }; },
+    get debug() { return { p, ground, spikes, blocks }; },
     update(s) {
       over = s.over;
       if (ctx.bot) return; // mashqda raqib — mahalliy robot

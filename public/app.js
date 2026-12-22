@@ -2,6 +2,7 @@
 // Telegram ichida ochilsa — Telegram akkaunti bilan (initData'ni server imzo bo'yicha tekshiradi).
 import { sfx, audio } from "./sfx.js";
 import { classic } from "./classic.js";
+import { intro } from "./intro.js";
 import { recorder } from "./net.js";
 
 const tg = window.Telegram?.WebApp;
@@ -100,14 +101,17 @@ function pickMode(g) {
     const o = $(id);
     o.querySelector("b").textContent = `${x.emoji} ${x.name}`;
     o.querySelector("small").textContent = x.rules;
-    o.onclick = (e) => {
+    o.onclick = async (e) => {
       e.preventDefault();
       sfx("click");
+      const bot = vsBot && g.live;
       $("#mode").close();
-      vsBot && g.live ? startSolo(x.key) : create(x.key);
+      await intro(x);
+      bot ? startSolo(x.key) : create(x.key);
     };
   }
   $("#who").hidden = !g.live;
+  $("#watch").onclick = () => intro(g, true);
   $("#mode").showModal();
 }
 
@@ -235,7 +239,12 @@ async function poll() {
 async function act(data) {
   haptic();
   const op = data.startsWith("j:") ? "join" : data === "again" ? "again" : "move";
-  if (op === "join" && needName()) return;
+  if (op === "join") {
+    if (needName()) return;
+    const r = room;
+    await intro(games[data.slice(2)]);
+    if (room !== r || (S?.me ?? null) !== null) return; // video paytida chiqib ketgan yoki allaqachon qo'shilgan
+  }
   try {
     const s = await api(op, { room, data, after: chatAfter });
     if (!/^[✅❌]/.test(s.msg || "")) toast(s.msg); // to'g'ri/noto'g'ri — taxtaning o'zida ko'rinadi
@@ -340,6 +349,7 @@ async function mount(s) {
     me: s.me,
     names: S.players.map((n) => new DOMParser().parseFromString(n, "text/html").body.textContent),
     coop: games[s.game].coop,
+    target: games[s.game].target,
     now: serverNow,
     finish: (v) => { goneAt = Date.now() + 4000; act(doneMsg = `done:${v}`); },
     timeout: () => act("timeout"),
@@ -459,6 +469,7 @@ async function startSolo(key) {
     me: 0,
     names: S.players,
     coop: g.coop,
+    target: g.target,
     bot: true,
     now: () => Date.now() / 1000,
     finish: (v) => soloDone(my, 0, v),

@@ -74,7 +74,7 @@ def handle(b):
     op = b.get("op")
     if op == "list":
         return {"db_missing": db.MISSING, "games": [{"key": k, "name": g.name, "emoji": g.emoji, "rules": g.rules, "coop": g.coop, "live": g.live,
-                           "dim": getattr(g, "dim", ""), "file": getattr(g, "file", ""), "pair": g.pair} for k, g in GAMES.items()]}
+                           "dim": getattr(g, "dim", ""), "file": getattr(g, "file", ""), "pair": g.pair, "target": getattr(g, "target", 0)} for k, g in GAMES.items()]}
     if op == "top":
         return {"top": db.top(20)}
     if op == "judge":  # kompyuter bilan mashq: natijani o'yinning o'z qoidasi bilan hisoblaymiz (reytingga yozilmaydi)

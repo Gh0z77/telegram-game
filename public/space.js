@@ -403,6 +403,7 @@ export function mount(el, ctx) {
     fast: true,
     get pose() { return [+ship.x.toFixed(1), +ship.y.toFixed(1)]; },
     get rt() { return { s: ship.score, l: ship.lives, k: myKills.slice(-150) }; },
+    get debug() { const t = ctx.now() - ctx.t0; return { ship, rocks: rocks.filter((a) => alive(a, t)).map((a) => posOf(a, t)) }; },
     update(s) {
       over = !!s.over;
       if (bot) return; // mashqda raqib — mahalliy robot

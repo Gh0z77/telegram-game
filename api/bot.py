@@ -47,7 +47,7 @@ def menu():
     rows = [[btn(g), btn(BOT_GAMES[g.pair])] for g in BOT_GAMES.values() if not g.coop]
     text = (f"🎮 <b>O'YINLAR MARKAZI</b>\n{LINE}\n"
             f"Har bir o'yinning ikki turi bor:\n⚔️ <b>chapda</b> — raqib bo'lib\n🤝 <b>o'ngda</b> — sherik bo'lib, bir jamoada\n\n"
-            f"🏎 3D poyga, 💥 tanklar, 🏰 baza mudofaasi va boshqa jonli o'yinlar — saytda!\n\nO'yinni tanlang 👇")
+            f"🏎 3D poyga, 💥 tanklar, 🏀 basketbol, 🐍 ilon jangi va boshqa jonli o'yinlar — saytda!\n\nO'yinni tanlang 👇")
     return text, rows
 
 
@@ -81,7 +81,7 @@ def on_message(m):
                 [{"text": "🎮 Bot o'yinlari", "callback_data": "menu"}, {"text": "🏆 Reyting", "callback_data": "top"}]]
         name = m.get("from", {}).get("first_name", "do'st").replace("<", "").replace(">", "")
         send(f"👋 Salom, <b>{name}</b>!\n{LINE}\n"
-             f"🎮 Bu yerda {len(GAMES)} ta o'yin bor: 3D poyga, kosmik jang, X-O, jang, viktorina...\n\n"
+             f"🎮 Bu yerda {len(GAMES)} ta o'yin bor: 3D poyga, basketbol, zombi, ilon jangi, X-O, jang, viktorina...\n\n"
              "⚔️ <b>Raqib bo'lib</b> — do'stingizni yenging\n🤝 <b>Sherik bo'lib</b> — birga g'alaba qozoning\n"
              "💬 Saytdagi o'yinlarda chat ham bor!\n\n"
              "<b>Qanday o'ynash:</b>\n"

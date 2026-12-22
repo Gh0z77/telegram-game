@@ -366,6 +366,8 @@ export function mount(el, ctx) {
   el.append(wrap);
   const [tl, tr, center, bottom] = hud.children;
   bottom.style.cssText = "font-size:13px;white-space:pre-line;text-align:center";
+  for (const x of [tl, tr]) x.style.cssText = "font-size:12px;padding:6px 8px;white-space:nowrap"; // tor telefonda ikkalasi ustma-ust tushmasin
+  tl.style.left = tr.style.right = "6px";
 
   const style = document.createElement("style");
   style.textContent = `.bd-btn{min-height:44px;padding:8px 12px;border:1px solid #ffffff14;border-radius:12px;background:#17171d;color:#ededf2;font:700 13px Manrope,sans-serif;cursor:pointer;transition:transform .1s,opacity .15s;text-align:left;display:flex;justify-content:space-between;gap:10px;align-items:center}

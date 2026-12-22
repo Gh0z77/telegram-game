@@ -2,10 +2,16 @@
 
 Bitta loyiha: Vercel'ga deploy qilsangiz, **sayt ham, Telegram bot ham** birga ishga tushadi.
 
-**15 ta o'yin, har biri ikki xil — ⚔️ raqib bo'lib yoki 🤝 sherik bo'lib (jami 30 ta). Hammasida chat bor 💬.**
+**21 ta o'yin, har biri ikki xil — ⚔️ raqib bo'lib yoki 🤝 sherik bo'lib (jami 42 ta). Hammasida chat bor 💬.**
 
 | O'yin | ⚔️ Raqib bo'lib | 🤝 Sherik bo'lib |
 |---|---|---|
+| 🏀 3D Basketbol | 60 soniyada kim ko'p ochko | ⛹️ jami 70 ochko |
+| 🧟 3D Zombi | kim ko'p zombi | 🔦 yelkama-yelka, jami 220 ochko |
+| ✈️ 3D Samolyot | halqalardan kim ko'p o'tadi | 🛩️ jami 600 ochko |
+| 🐍 Ilon jangi (2D) | kim uzun | 🐲 jami 220 uzunlik |
+| 🍉 Meva kesar (2D) | kim ko'p kesadi | 🥝 jami 220 ochko |
+| 🐸 Osmonga sakra (2D) | kim baland | ☁️ jami 400 m |
 | 🏎️ 3D Poyga | kim tez 3 aylana | 🚓 ikkalangiz ham «oltin vaqt»dan tez |
 | 💥 3D Tanklar | bir-biringizni otasiz | 🪖 birga dushman tanklari to'lqinlariga qarshi |
 | 🧱 3D Minora | kim baland | 🏗️ jami 50 qavat |
@@ -20,7 +26,9 @@ Bitta loyiha: Vercel'ga deploy qilsangiz, **sayt ham, Telegram bot ham** birga i
 
 Jonli o'yinlarda (3D/2D) siz tugatib, natija kutayotganda **raqibingiz yoki sherigingizni kuzatib turasiz**: kamera uning mashinasi, tanki, minorasi yoki bazasiga o'tadi.
 
-**🤖 Kompyuter bilan:** o'yin oynasida "Kompyuter bilan"ni tanlasangiz, do'st kutmasdan robotga qarshi yoki robot bilan bir jamoada o'ynaysiz (6 ta 3D/2D o'yinda). Bu mashq rejimi: natijasi reytingga yozilmaydi.
+**🎬 Video:** o'yinga kirishdan oldin ~10 soniyalik tushuntirish videosi chiqadi. «O'tkazib yuborish ⏭» bilan o'tkazsa, belgi qo'yib shu o'yin uchun butunlay o'chirsa bo'ladi. Qayta ko'rish — o'yin oynasidagi «🎬 Video».
+
+**🤖 Kompyuter bilan:** o'yin oynasida "Kompyuter bilan"ni tanlasangiz, do'st kutmasdan robotga qarshi yoki robot bilan bir jamoada o'ynaysiz (12 ta 3D/2D o'yinda). Bu mashq rejimi: natijasi reytingga yozilmaydi.
 
 **🔊 Ovozlar:** portlash, o'q, dvigatel, tanga va boshqa ovozlar kodning o'zida yasaladi (fayl yuklanmaydi). Ovozni o'yin oynasining tepasidagi 🔈 tugmasi bilan o'chirasiz.
 
@@ -67,7 +75,9 @@ Keyin Vercel'da yana **Redeploy** qiling. Build logida `setup: Main Mini App →
   - tanklar — strelkalar/WASD, Space — o'q (telefonda chapda joystik, o'ngda o'q tugmasi);
   - minora — Space yoki ekranga bosish; parkur — Space/↑ sakrash (ikki marta — qo'sh sakrash), ↓ tez tushish;
   - baza — bo'sh joyga bosib minora quring, minorani bosib kuchaytiring; pastdagi tugmalar — qal'ani kuchaytirish va raqibga dushman yuborish;
-  - kosmik jang — kemani barmoq yoki sichqoncha bilan sudrang, o'q o'zi uziladi.
+  - kosmik jang — kemani barmoq yoki sichqoncha bilan sudrang, o'q o'zi uziladi;
+  - basketbol — to'pni pastga tortib qo'yib yuboring (yoki Space'ni bosib turing); samolyot, zombi, ilon — barmoqni sudrang yoki strelkalar; meva — barmoq bilan chizing; sakrash — barmoqni chapga-o'ngga suring yoki ←/→;
+  - zar — zarlarni ushlab silkiting va qo'yib yuboring; tosh-qaychi — kartani yuqoriga uloqtiring; gugurt — cho'plarni sidiring; jang — tugmani bosib turib, ko'rsatkich yashil joyga kelganda qo'yib yuboring (aniqroq — kuchliroq).
 
 ## Kompyuterda sinash
 ```powershell
@@ -87,8 +97,9 @@ $env:PYTHONIOENCODING="utf-8"; py test_games.py; py test_bot.py; node test_net.m
 | `api/bot.py` | Telegram webhook — `/api/bot` |
 | `api/room.py` | Sayt API: xonalar, yurishlar, chat — `/api/room` |
 | `api/_store.py` | Upstash Redis (kompyuterda — oddiy xotira) |
-| `public/` | Sayt: `app.js` (lobbi, chat, Telegram kirish), `classic.js` (klassik o'yinlar taxtasi va animatsiyalari), `net.js` (raqibni silliq ko'rsatish), 3D: `race.js`, `tank.js`, `stack.js`; 2D: `base.js`, `runner.js`, `space.js`; `sfx.js` — ovozlar |
+| `public/` | Sayt: `app.js` (lobbi, chat, Telegram kirish), `classic.js` (klassik o'yinlar taxtasi va animatsiyalari), `intro.js` (o'yin oldidan video, fayllari `video/`da), `net.js` (raqibni silliq ko'rsatish), 3D: `race.js`, `tank.js`, `stack.js`, `hoop.js`, `plane.js`, `zombi.js`; 2D: `base.js`, `runner.js`, `space.js`, `snake.js`, `slice.js`, `hop.js`; `kit.js`, `kit3.js` — yangi o'yinlarning umumiy qismi; `sfx.js` — ovozlar |
 | `public/vendor/pixelfx/` | [pixelfx](https://github.com/patch-gg/pixelfx) effektlari (MIT litsenziya, `LICENSE` va `NOTICE.md` ichida) |
+| `scripts/clips.mjs` | Tushuntirish videolarini qayta yozadi (Chrome va ffmpeg kerak): o'yin ko'rinishi o'zgarsa ishga tushiring |
 | `scripts/setup.mjs` | Deploy paytida botni ulaydi va bot nomini `public/config.json`ga yozadi (taklif havolalari uchun) |
 
 ## Bilish kerak
