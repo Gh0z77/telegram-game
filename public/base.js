@@ -1,4 +1,4 @@
-// 🏰 Baza mudofaasi: piksel-art minora mudofaasi. To'lqinlar urug'dan (seed) yasaladi — ikkala o'yinchida bir xil.
+// 🏰 Baza mudofaasi: piksel-art minora mudofaasi. Tangalarni o'yinchi barmoq bilan yig'adi, qal'a to'pini ham o'zi otadi. To'lqinlar urug'dan (seed) yasaladi — ikkala o'yinchida bir xil.
 // Raqib (PvP) dushman yuboradi, sherik (co-op) oltin va ta'mir yuboradi. Effektlar — pixelfx (MIT), ovozlar — sfx.js.
 // ctx.bot — kompyuter bilan mashq: robotning taxtasi shu yerda, xuddi shu qoidalar bilan simulyatsiya qilinadi.
 import { createFrame, clearFrame, createFx, composite } from "./vendor/pixelfx/core/index.js";
@@ -20,6 +20,7 @@ const TOWER = {
   cann: { name: "To'p", icon: "💣", cost: 80, up: [70, 110], range: [38, 42, 48], rate: [1.5, 1.3, 1.1], dmg: [20, 34, 55], splash: [14, 16, 20] },
   frost: { name: "Muz", icon: "❄️", cost: 60, up: [55, 90], range: [36, 40, 46], rate: [1, 0.85, 0.7], dmg: [4, 7, 11], slow: [0.5, 0.42, 0.33] },
 };
+const GUN = { rate: 1.15, dur: 0.6, splash: 17, dmg: (lvl) => 14 + lvl * 8 }, COIN = 7; // qal'a to'pi (qo'lda); COIN — tanga yerda necha soniya yotadi
 const LVL_COL = ["#a0744a", "#c9d2e0", "#ffd23f"];
 const KINDS = Object.keys(TOWER), TYPES = Object.keys(ENEMY);
 const waveStart = (k) => 6 + 20 * k;
@@ -112,7 +113,7 @@ function makeBoard(tpl, seed, hk) {
   const R = rng(seed);
   const B = {
     hp: 20, max: 20, blvl: 1, gold: 120, cleared: 0, done: false, flash: 0, st: -99, horn: 0, alarmT: -9, snd: {}, fireT: 0, collapsed: false,
-    eid: 0, towers: new Map(), enemies: [], shots: [], puffs: [], texts: [], rings: [], queue: tpl.map((q) => ({ ...q })), clr: Array(WAVES).fill(false),
+    eid: 0, towers: new Map(), enemies: [], shots: [], coins: [], gunT: 0, streak: 0, puffs: [], texts: [], rings: [], queue: tpl.map((q) => ({ ...q })), clr: Array(WAVES).fill(false),
   };
   const puff = (x, y, n, cols, sp = 40, life = 0.45, g = 80) => {
     for (let k = 0; k < n; k++) B.puffs.push({ x, y, vx: (R() - 0.5) * sp, vy: (R() - 0.8) * sp, life: life * (0.6 + R() * 0.6), col: cols[k % cols.length], g, big: k % 3 === 0 });
@@ -171,20 +172,45 @@ function makeBoard(tpl, seed, hk) {
     if (type === "boss") { hk.say("👑 Boss keldi!"); hk.snd("horn"); hk.shake(4); }
   }
 
+  /** Qal'a to'pi: yo'lning (x, y) nuqtasiga otadi. O'q uchib borguncha dushman yurib ketadi — oldinroqqa mo'ljallash kerak. */
+  B.gun = (x, y) => {
+    if (B.gunT > 0 || B.done || B.st < 0) return false;
+    B.gunT = GUN.rate;
+    B.shots.push({ kind: "cann", big: true, sx: CX, sy: H - 40, ex: x, ey: y, t: 0, dur: GUN.dur, dmg: GUN.dmg(B.blvl), sp: GUN.splash, tr: 0 });
+    puff(CX, H - 42, 8, ["#d8d8e0", "#9a9aa8", "#ffd23f"], 40, 0.4, -10);
+    hk.snd("shoot", { vol: 0.6 });
+    hk.shake(1.5);
+    return true;
+  };
+  /** Barmoq ostidagi tangalarni yig'adi. */
+  B.grab = (x, y, r = 15) => {
+    let n = 0;
+    for (const c of B.coins) if (!c.got && Math.hypot(c.x - x, c.y - y) < r) {
+      c.got = 1e-6;
+      n++;
+      B.gold += c.v;
+      B.streak = B.st - (B.grabT ?? -9) < 0.8 ? Math.min(14, B.streak + 1) : 0;
+      B.grabT = B.st;
+      hk.snd("coin", { vol: 0.5, pitch: 1 + B.streak * 0.05 });
+      B.texts.push({ x: c.x, y: c.y - 4, s: `+${c.v}`, age: 0, big: c.v >= 15 });
+    }
+    return n;
+  };
   function hurt(en, dmg) {
     en.hp -= dmg;
     en.hf = 0.08;
     if (en.hp > 0 || en.dead) return;
     en.dead = true;
     const e = ENEMY[en.type], big = e.r >= 6;
-    B.gold += e.gold;
-    B.texts.push({ x: en.x, y: en.y - 4, s: `+${e.gold}`, age: 0, big });
+    if (hk.auto) B.gold += e.gold; // robot tangalarini o'zi oladi
+    else for (let k = 0, n = Math.min(4, Math.ceil(e.gold / 6)); k < n; k++) { // tanga yerga tushadi — o'yinchi yig'adi
+      B.coins.push({ x: Math.max(8, Math.min(W - 8, en.x + (R() - 0.5) * 8 * n)), y: Math.max(8, en.y + (R() - 0.5) * 6 * n), v: Math.floor(e.gold / n) + (k < e.gold % n ? 1 : 0), age: 0, got: 0 });
+    }
     puff(en.x, en.y, big ? 18 : 9, [e.col, e.dark, "#ffffff"], big ? 70 : 50);
     B.rings.push({ x: en.x, y: en.y, max: e.r + 6, life: 0.22, t: 0.22, col: "255,255,255" });
     if (big) {
       hk.fx(boom, { x: en.x, y: en.y + 4, size: en.type === "boss" ? 0.32 : 0.14, seed: Math.floor(en.d) });
       hk.snd("smallboom", { vol: 0.7, pan: pan(en.x) });
-      hk.snd("coin", { vol: 0.5 });
       hk.shake(en.type === "boss" ? 7 : 2.5);
     } else hk.snd("pop", { vol: 0.35, pan: pan(en.x) });
   }
@@ -241,6 +267,14 @@ function makeBoard(tpl, seed, hk) {
         puff(x + Math.cos(tw.ang) * 9, y - 3 + Math.sin(tw.ang) * 9, 4, ["#d8d8e0", "#9a9aa8"], 25, 0.35, -10);
       } else B.shots.push({ kind: tw.kind, x, y: y - 6, tgt: best, dmg: d.dmg[L], slow: d.slow?.[L], v: tw.kind === "arch" ? 170 : 120 });
     }
+    B.gunT = Math.max(0, B.gunT - DT);
+    if (hk.auto && B.gunT <= 0 && B.enemies.length && (B.gunW = (B.gunW ?? 1) - DT) <= 0) { // robot ham qal'a to'pidan foydalanadi, lekin biroz shoshmasdan
+      const en = B.enemies.reduce((a, b) => (b.d > a.d ? b : a)), [x, y] = posAt(en.d + ENEMY[en.type].sp * GUN.dur * (0.6 + R() * 0.8));
+      B.gunW = 1.4;
+      B.gun(x, y);
+    }
+    for (const c of B.coins) { c.age += DT; if (c.got) c.got += DT * 3.2; }
+    filterIn(B.coins, (c) => c.got < 1 && c.age < COIN);
     for (const tw of B.towers.values()) tw.kick = Math.max(0, (tw.kick || 0) - DT);
 
     for (const s of B.shots) {
@@ -253,7 +287,7 @@ function makeBoard(tpl, seed, hk) {
         if (u >= 1) {
           s.gone = true;
           for (const en of B.enemies) if (!en.dead && Math.hypot(en.x - s.ex, en.y - s.ey) <= s.sp) hurt(en, s.dmg);
-          hk.fx(boom, { x: s.ex, y: s.ey + 3, size: 0.1, seed: Math.floor(s.ex * 7 + s.ey) });
+          hk.fx(boom, { x: s.ex, y: s.ey + 3, size: s.big ? 0.17 : 0.1, seed: Math.floor(s.ex * 7 + s.ey) });
           B.rings.push({ x: s.ex, y: s.ey, max: s.sp + 3, life: 0.3, t: 0.3, col: "255,210,63" });
           puff(s.ex, s.ey, 8, ["#8b6a3e", "#c9a36a", "#ff8a2a"], 60, 0.4);
           hk.snd("smallboom", { vol: 0.35, pan: pan(s.ex) });
@@ -365,7 +399,7 @@ export function mount(el, ctx) {
   wrap.append(box, bar);
   el.append(wrap);
   const [tl, tr, center, bottom] = hud.children;
-  bottom.style.cssText = "font-size:13px;white-space:pre-line;text-align:center";
+  bottom.style.cssText = "font-size:12px;padding:6px 8px;bottom:6px;left:6px;transform:none;text-align:left"; // yo'l oxiri va to'pni to'smasin
   for (const x of [tl, tr]) x.style.cssText = "font-size:12px;padding:6px 8px;white-space:nowrap"; // tor telefonda ikkalasi ustma-ust tushmasin
   tl.style.left = tr.style.right = "6px";
 
@@ -404,6 +438,7 @@ export function mount(el, ctx) {
     shake: (a) => watching && (shake = Math.max(shake, a)),
     hit: () => watching && sfx("hurt", { vol: 0.4 }),
     say() {},
+    auto: true,
     finish: (v) => ctx.finishBot?.(v),
   }) : null;
   const myEv = [], seen = new Set();
@@ -452,10 +487,20 @@ export function mount(el, ctx) {
     pop.animate([{ opacity: 0, transform: "scale(.9)" }, { opacity: 1, transform: "none" }], { duration: 140, easing: "ease-out" });
   }
   const close = () => { sel = null; pop.style.display = "none"; };
+  const spot = (e) => { const b = box.getBoundingClientRect(); return [((e.clientX - b.left) / b.width) * W, ((e.clientY - b.top) / b.height) * H]; };
+  let sweep = null, mark = null; // sweep — tanga yig'ayotgan barmoq, mark — to'p nishoni
+  box.onpointermove = (e) => { if (sweep === e.pointerId && !mine.done) mine.grab(...spot(e)); };
+  box.onpointerup = box.onpointercancel = (e) => { if (sweep === e.pointerId) sweep = null; };
   box.onpointerdown = (e) => {
     if (mine.done || st < -3) return;
-    const b = box.getBoundingClientRect();
-    const col = Math.floor(((e.clientX - b.left) / b.width) * COLS), r = Math.floor(((e.clientY - b.top) / b.height) * ROWS);
+    const [x, y] = spot(e), col = Math.floor(x / T), r = Math.floor(y / T);
+    sweep = e.pointerId;
+    try { box.setPointerCapture(e.pointerId); } catch { /* sun'iy hodisa */ }
+    if (mine.grab(x, y)) return;
+    if (!sel && PATH.has(`${col},${r}`) && r < 14) { // yo'lga bosildi — qal'a to'pi o'sha yerga otadi
+      if (mine.gun(x, y)) mark = { x, y, t: 0 }; else sfx("click", { pitch: 0.6, vol: 0.5 });
+      return;
+    }
     if (sel || col < 0 || col >= COLS || r < 0 || r >= ROWS || blocked(col, r)) return close();
     sfx("click");
     openMenu(col, r);
@@ -526,8 +571,24 @@ export function mount(el, ctx) {
     }
     for (const tw of B.towers.values()) drawTower(tw, B.st);
     for (const en of B.enemies) drawEnemy(en, B.st);
+    { // qal'a to'pi va uning o'qlanishi
+      const k = 1 - B.gunT / GUN.rate, a = mark && isMine ? Math.atan2(mark.y - (H - 40), mark.x - CX) : -Math.PI / 2;
+      g.save(); g.translate(CX, H - 38); g.rotate(a); g.fillStyle = "#1c1c24"; g.fillRect(-3 - (k < 0.15 ? 3 : 0), -3, 14, 6); g.fillStyle = "#4a4a58"; g.fillRect(7, -4, 3, 8); g.restore();
+      g.fillStyle = "#3c3c48"; g.beginPath(); g.arc(CX, H - 37, 5, 0, 7); g.fill();
+      if (k < 1) { g.fillStyle = "#000a"; g.fillRect(CX - 9, H - 30, 18, 3); g.fillStyle = "#ffb02e"; g.fillRect(CX - 9, H - 30, Math.round(18 * k), 3); }
+      if (isMine && mark && (mark.t += 1 / 60) < GUN.dur + 0.1) { const s = 5 + Math.sin(mark.t * 20) * 1.5; g.strokeStyle = "#ff5470"; g.lineWidth = 1.5; g.beginPath(); g.arc(mark.x, mark.y, s + 3, 0, 7); g.moveTo(mark.x - s - 5, mark.y); g.lineTo(mark.x + s + 5, mark.y); g.moveTo(mark.x, mark.y - s - 5); g.lineTo(mark.x, mark.y + s + 5); g.stroke(); }
+    }
+    for (const c of B.coins) {
+      const k = c.got, up = Math.max(0, 1 - c.age * 3), x = c.x + (14 - c.x) * k * k, y = c.y + (10 - c.y) * k * k - Math.sin(up * Math.PI) * 9; // sakrab tushadi, olinsa — hamyonga uchadi
+      if (!k && c.age > COIN - 2 && Math.floor(c.age * 8) % 2) continue;
+      const w = Math.abs(Math.cos(c.age * 5 + c.x)) * 3 + 1;
+      g.fillStyle = "#00000050"; g.fillRect(Math.round(x) - 3, Math.round(y) + 4, 6, 1);
+      g.fillStyle = "#b07a00"; g.beginPath(); g.ellipse(x, y, w + 1, 4.6, 0, 0, 7); g.fill();
+      g.fillStyle = "#ffd23f"; g.beginPath(); g.ellipse(x, y, w, 3.6, 0, 0, 7); g.fill();
+      g.fillStyle = "#fff6c8"; g.fillRect(Math.round(x - w / 2), Math.round(y) - 2, 1, 2);
+    }
     for (const s of B.shots) {
-      if (s.kind === "cann") { const u = s.t / s.dur; g.fillStyle = "#00000040"; g.fillRect(Math.round(s.sx + (s.ex - s.sx) * u), Math.round(s.sy + (s.ey - s.sy) * u) + 2, 3, 1); g.fillStyle = "#1c1c24"; g.fillRect(Math.round(s.x) - 1, Math.round(s.y) - 1, 3, 3); }
+      if (s.kind === "cann") { const u = s.t / s.dur; g.fillStyle = "#00000040"; g.fillRect(Math.round(s.sx + (s.ex - s.sx) * u), Math.round(s.sy + (s.ey - s.sy) * u) + 2, 3, 1); g.fillStyle = "#1c1c24"; if (s.big) { g.beginPath(); g.arc(s.x, s.y, 3.4, 0, 7); g.fill(); } else g.fillRect(Math.round(s.x) - 1, Math.round(s.y) - 1, 3, 3); }
       else if (s.kind === "arch") { g.strokeStyle = "#f3e1b5"; g.lineWidth = 1; g.beginPath(); g.moveTo(s.x, s.y); g.lineTo(s.x - Math.cos(s.ang) * 5, s.y - Math.sin(s.ang) * 5); g.stroke(); }
       else { g.fillStyle = "#bff0ff"; g.fillRect(Math.round(s.x) - 1, Math.round(s.y) - 1, 2, 2); }
     }
@@ -634,17 +695,17 @@ export function mount(el, ctx) {
     box.style.transform = shake > 0.3 ? `translate(${((Math.random() - 0.5) * shake).toFixed(1)}px,${((Math.random() - 0.5) * shake).toFixed(1)}px)` : "";
 
     const w = mine.waveNow(), next = w < WAVES ? Math.ceil(waveStart(w) - st) : 0;
-    const who = oppName();
+    const who = oppName().replace(/^(.{9}).{2,}$/, "$1…"); // uzun ism chap yozuvga urilmasin
     const hudTxt = watching
       ? `${who}: ❤️ ${opp.hp}/${opp.mx}  💰 ${opp.g}|🌊 ${opp.w}/${WAVES}|👀 ${coop ? "Sherigingizni" : "Raqibni"} kuzatyapsiz\nNatijani kutamiz...`
-      : `❤️ ${mine.hp}/${mine.max}  💰 ${mine.gold}|${who}: ${opp.hp == null ? "…" : `❤️ ${opp.hp} · 🌊 ${opp.w}`}|🌊 ${w}/${WAVES}${w < WAVES && st >= 0 && !mine.done ? ` · keyingisi ${next}s` : ""}`;
+      : `❤️ ${mine.hp}/${mine.max}  💰 ${mine.gold}|${who}: ${opp.hp == null ? "…" : `❤️ ${opp.hp} · 🌊 ${opp.w}`}|🌊 ${w}/${WAVES}${w < WAVES && st >= 0 && !mine.done ? `\n⏱ ${next}s` : ""}`;
     if (hudTxt !== lastHud) { [tl.textContent, tr.textContent, bottom.textContent] = hudTxt.split("|"); lastHud = hudTxt; }
     actions[0].querySelector("b").textContent = `${80 * mine.blvl}💰`;
     actions[0].cost = 80 * mine.blvl;
     for (const b of [...actions, ...pop.querySelectorAll(".bd-btn")]) b.disabled = b.cost != null && (mine.gold < b.cost || st < 0 || (mine.done && !(coop && b !== actions[0])));
 
     const count = over ? "" : t < -3 ? "Tayyorlaning..." : t < 0 ? String(Math.ceil(-t)) : t < 1 ? "GO!"
-      : mine.done && !watching ? `${mine.hp > 0 ? "🏆 Qal'a omon qoldi!" : "💥 Qal'a qulab tushdi"}\nNatijani kutamiz...` : msgT > 0 ? msg : "";
+      : mine.done && !watching ? `${mine.hp > 0 ? "🏆 Qal'a omon qoldi!" : "💥 Qal'a qulab tushdi"}\nNatijani kutamiz...` : msgT > 0 ? msg : t < waveStart(0) ? "👆 Yo'lni bosing — to'p otadi\n💰 Tangalarni barmoq bilan yig'ing" : "";
     if (count !== lastCount) {
       center.textContent = count;
       center.className = `center pop${count.length > 4 ? " small" : ""}`;
@@ -657,6 +718,8 @@ export function mount(el, ctx) {
 
   return {
     fast: true,
+    /** Sinov va video uchun: tangalar va dushmanlarning yaqin kelajakdagi joyi. */
+    get debug() { return { coins: mine.coins.filter((c) => !c.got), next: mine.enemies.map((e) => posAt(e.d + ENEMY[e.type].sp * e.slowF * GUN.dur)), ready: mine.gunT <= 0, st, bot }; },
     get rt() {
       // taxta surati — raqib/sherik o'yin tugagach shu orqali kuzatadi
       const tw = [...mine.towers.values()].map((t) => [t.col + t.r * COLS, KINDS.indexOf(t.kind), t.lvl]);

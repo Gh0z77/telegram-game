@@ -156,13 +156,13 @@ export const mount = (el, ctx) => run(el, ctx, {
 
   // eng to'g'ri kuch: savatga yetadigan tezlik
   const ideal = ([, z], hy) => { const d = z, h = HY + hy - 1.25; return Math.sqrt((G * d * d) / (2 * Math.cos(ELEV) ** 2 * (d * Math.tan(ELEV) - h))); };
-  /** Tortish → tezlik. Nishonga yaqin bo'lsa, biroz yordam beramiz. */
+  /** Tortish → tezlik. Nishonga juda yaqin bo'lsagina biroz yordam beramiz: qolgani — o'yinchining qo'li. */
   function shot(a) {
     const spot = my.spot(), [, hy] = hoopAt(K.t), v0 = ideal(spot, hy);
     let v = 5.6 + a.y * 6.4, vx = -a.x * 5;
     const T = spot[1] / (Math.cos(ELEV) * v), [hx] = hoopAt(K.t + T), ix = (hx - spot[0]) / T;
-    if (Math.abs(v - v0) < 0.75) v += (v0 - v) * 0.6;
-    if (Math.abs(vx - ix) * T < 0.7) vx += (ix - vx) * 0.55;
+    if (Math.abs(v - v0) < 0.4) v += (v0 - v) * 0.3;
+    if (Math.abs(vx - ix) * T < 0.4) vx += (ix - vx) * 0.3;
     return [vx, v];
   }
   const readAim = (p, f) => {

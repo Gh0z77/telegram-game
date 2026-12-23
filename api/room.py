@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler
 
 sys.path.insert(0, os.path.dirname(__file__))
 import _store as db  # noqa: E402
-from _games import GAMES  # noqa: E402
+from _games import GAMES, SHOPS  # noqa: E402
 
 TTL = 6 * 3600
 GONE = 30  # soniya: shuncha vaqt aloqasi yo'q o'yinchi chiqib ketgan hisoblanadi
@@ -74,7 +74,7 @@ def handle(b):
     op = b.get("op")
     if op == "list":
         return {"db_missing": db.MISSING, "games": [{"key": k, "name": g.name, "emoji": g.emoji, "rules": g.rules, "coop": g.coop, "live": g.live,
-                           "dim": getattr(g, "dim", ""), "file": getattr(g, "file", ""), "pair": g.pair, "target": getattr(g, "target", 0)} for k, g in GAMES.items()]}
+                           "dim": getattr(g, "dim", ""), "file": getattr(g, "file", ""), "pair": g.pair, "own": SHOPS.get(k), "target": getattr(g, "target", 0)} for k, g in GAMES.items()]}
     if op == "top":
         return {"top": db.top(20)}
     if op == "judge":  # kompyuter bilan mashq: natijani o'yinning o'z qoidasi bilan hisoblaymiz (reytingga yozilmaydi)
@@ -104,13 +104,16 @@ def handle(b):
     if op == "me":
         return {"tg": bool(user), "name": name}
 
-    if op == "pizza":  # doimiy pitseriya: Telegram akkauntiga muddatsiz saqlanadi, mehmonniki faqat o'z telefonida turadi
+    if op in ("save", "pizza"):  # o'z biznesim: Telegram akkauntiga muddatsiz saqlanadi, mehmonniki faqat o'z telefonida turadi ("pizza" — eski sahifalar uchun)
+        shop = b.get("game") if op == "save" else "pizza"
+        if shop not in SHOPS:
+            raise Bad("game")
         if not user:
             return {"guest": True}
-        key, new = f"pizza:{pid}", b.get("save")
+        key, new = f"{shop}:{pid}", b.get("save")
         if new is None:
             return {"save": json.loads(db.cmd("GET", key) or "null")}
-        age = lambda d: (d["total"], -d["money"], d["day"])  # qaysi nusxa keyingi (pizza-sim.js dagi newer bilan bir xil)
+        age = lambda d: (d["total"], -d["money"], d["day"])  # qaysi nusxa keyingi (pizza-sim.js va craft-sim.js dagi newer bilan bir xil)
         if not isinstance(new, dict) or any(not isinstance(new.get(k), int) for k in ("total", "money", "day")) or len(json.dumps(new)) > 2000:
             raise Bad("save")
         with db.lock(key):  # kechikib kelgan eski nusxa yangisini bosib ketmasin

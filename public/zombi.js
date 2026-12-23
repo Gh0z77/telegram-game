@@ -1,10 +1,11 @@
-// 🧟 3D Zombi: yuring — qurol eng yaqin zombini o'zi nishonga oladi. Yiqilsangiz, 3 soniyada qaytasiz.
+// 🧟 3D Zombi: bir barmoq yuradi, ikkinchisi nishonga olib otadi. O'q tugasa — qo'lda o'qlanadi. Yiqilsangiz, 3 soniyada qaytasiz.
 // Har o'yinchining zombilari o'zida; sherik rejimida sherikning o'qlari ham sizning zombilaringizga tegadi.
 import { run, clamp, turnTo } from "./kit.js";
 import { stage, THREE } from "./kit3.js";
 import { sfx } from "./sfx.js";
 
-const LEN = 80, SIZE = 17, MAX = 46, RANGE = 11;
+const LEN = 80, SIZE = 17, MAX = 46, RANGE = 11, MAG = 16, LOAD = 0.85; // MAG — o'qdondagi o'qlar, LOAD — o'qlash vaqti
+const TOUCH = matchMedia("(pointer: coarse)").matches;
 const KIND = [ // hp, tezlik, o'lcham, ochko, rang
   { hp: 2, v: 1.9, s: 1, pts: 1, col: "#6fae5c" },
   { hp: 1, v: 3.5, s: 0.8, pts: 2, col: "#c9d25a" },
@@ -12,7 +13,8 @@ const KIND = [ // hp, tezlik, o'lcham, ochko, rang
 ];
 
 export const mount = (el, ctx) => run(el, ctx, {
-  dim: 3, len: LEN, icon: "🧟", hint: "Sudrab yuring yoki W A S D · qurol o'zi otadi", stick: true, angles: [2], steps: [3, 4],
+  dim: 3, len: LEN, icon: "🧟", hint: TOUCH ? "👈 Chap barmoq — yurish\n👉 O'ng barmoq — nishon va o'q" : "W A S D — yurish · sichqoncha — nishon va o'q · R — o'qlash",
+  stick: true, aim: true, btns: [["re", "🔄", "r", "Qurolni o'qlash"]], angles: [2], steps: [3, 4, 5],
 }, (K) => {
   const S = stage(K, { sky: ["#0d1026", "#2a2350"], fog: ["#1d1b3a", 16, 46], area: 16, fov: 50, sun: 1.5, hemi: 1.1 }), { scene, camera } = S;
   const R = K.R;
@@ -79,7 +81,10 @@ export const mount = (el, ctx) => run(el, ctx, {
     scene.add(g);
     return g;
   }
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.035, RANGE).translate(0, 0, RANGE / 2 + 1.1), new THREE.MeshBasicMaterial({ color: "#ff3b5c", transparent: true, opacity: 0.35, depthWrite: false })); // lazer nishon
+  beam.position.set(0.28, 1.2, 0);
   const mine = soldier(K.col), theirs = soldier(K.ocol), tag = S.label(ctx.names[K.other], K.ocol);
+  mine.add(beam);
   tag.position.y = 2.8;
   theirs.add(tag);
   theirs.visible = false;
@@ -118,8 +123,8 @@ export const mount = (el, ctx) => run(el, ctx, {
   const dropM = (kind) => kind === "med" ? S.boxes([[0.7, 0.5, 0.5, 0, 0.4, 0, "#f3f3f7"], [0.36, 0.12, 0.52, 0, 0.4, 0, "#ff3b4e", "#ff3b4e"], [0.12, 0.36, 0.52, 0, 0.4, 0, "#ff3b4e", "#ff3b4e"]])
     : S.boxes([[0.7, 0.45, 0.45, 0, 0.4, 0, "#ffb020", "#7a4a00"], [0.16, 0.5, 0.47, 0, 0.4, 0, "#5a3a10"]]);
 
-  const p = { x: K.me ? 1.5 : -1.5, z: 0, h: 0, hp: 100, kills: 0, pts: 0, fire: 0, flash: 0, down: 0, inv: 0, tri: 0, walk: false };
-  const mate = { x: -p.x, z: 0, h: 0, fire: 0, flash: 0, pts: 0, walk: false, down: 0 }; // sherik/raqib yoki robot
+  const p = { x: K.me ? 1.5 : -1.5, z: 0, h: 0, hp: 100, kills: 0, pts: 0, fire: 0, flash: 0, down: 0, inv: 0, tri: 0, walk: false, ammo: MAG, load: 0, dry: 0 };
+  const mate = { x: -p.x, z: 0, h: 0, fire: 0, flash: 0, pts: 0, walk: false, down: 0, on: K.bot }; // sherik/raqib yoki robot
 
   const nearest = (x, z, max) => { let b = null, bd = max; for (const q of zs) { const d = Math.hypot(q.x - x, q.z - z); if (d < bd && q.up >= 1) { bd = d; b = q; } } return b; };
   const collide = (o, r) => {
@@ -156,7 +161,7 @@ export const mount = (el, ctx) => run(el, ctx, {
   // robot/sherik otishi (faqat sherik rejimida zombilarga tegadi)
   function mateFire(dt) {
     mate.flash -= dt;
-    if (!K.coop || mate.down) return;
+    if (!K.coop || mate.down || !mate.on) return; // sherik ham tepkini o'zi bosadi: u otayotganda o'qlari yordam beradi
     const q = nearest(mate.x, mate.z, RANGE);
     if (!q) return;
     if (K.bot) mate.h = turnTo(mate.h, Math.atan2(q.x - mate.x, q.z - mate.z), Math.min(1, dt * 12));
@@ -209,7 +214,7 @@ export const mount = (el, ctx) => run(el, ctx, {
       b.t += dt;
       m.x += b.vx * dt;
       m.z += b.vz * dt;
-      const q = zs.find((z) => z.up >= 1 && Math.hypot(z.x - m.x, z.z - m.z) < 0.55 * KIND[z.k].s + 0.1), wall = solid.some((s) => Math.hypot(s.x - m.x, s.z - m.z) < s.r * 0.8);
+      const q = zs.find((z) => z.up >= 1 && Math.hypot(z.x - m.x, z.z - m.z) < 0.62 * KIND[z.k].s + 0.16), wall = solid.some((s) => Math.hypot(s.x - m.x, s.z - m.z) < s.r * 0.8);
       if (q) hurtZ(q, b);
       if (q || wall || b.t > 0.5) { scene.remove(b.m); bullets.splice(i, 1); }
     }
@@ -229,7 +234,19 @@ export const mount = (el, ctx) => run(el, ctx, {
     }
   }
 
+  /** O'yinchi qayerga nishon olyapti (burchak) yoki null. */
+  function aiming() {
+    const a = K.aim;
+    if (a.mouse) { const q = S.pick(a.px, a.py, 1.2); return q && Math.atan2(q[0] - p.x, q[1] - p.z); }
+    if (a.on) return Math.atan2(a.x, a.y);
+    if (K.keys.go) { const q = nearest(p.x, p.z, RANGE); return q ? Math.atan2(q.x - p.x, q.z - p.z) : p.h; } // sichqonchasiz klaviatura
+    return null;
+  }
+  const reload = () => { if (p.load || p.down || p.ammo === MAG) return; p.load = LOAD; sfx("click", { pitch: 0.7 }); K.btn.re.classList.remove("call"); };
+
+  const auto = {};
   return {
+    key: (k) => k === "re" && reload(),
     step(dt, t) {
       world(dt, t);
       p.inv -= dt;
@@ -247,15 +264,22 @@ export const mount = (el, ctx) => run(el, ctx, {
         p.x += dx * 5.4 * dt;
         p.z += dy * 5.4 * dt;
         collide(p, 0.45);
-        const q = nearest(p.x, p.z, RANGE);
-        if (q || p.walk) p.h = turnTo(p.h, q ? Math.atan2(q.x - p.x, q.z - p.z) : Math.atan2(dx, dy), Math.min(1, dt * 14));
-        if ((p.fire -= dt) <= 0 && q) {
-          p.fire = 0.26;
-          p.flash = 0.05;
-          p.h = Math.atan2(q.x - p.x, q.z - p.z);
-          shoot(p, 0);
-          if (p.tri) { shoot(p, 0, 0.2); shoot(p, 0, -0.2); }
-          sfx("laser", { vol: 0.5 });
+        const h = aiming(), on = K.aim.on || !!K.keys.go;
+        if (h !== null) p.h = turnTo(p.h, h, Math.min(1, dt * 22));
+        else if (p.walk) p.h = turnTo(p.h, Math.atan2(dx, dy), Math.min(1, dt * 14));
+        p.on = on && p.ammo > 0 && !p.load;
+        if (p.load && (p.load -= dt) <= 0) { p.load = 0; p.ammo = MAG; sfx("upgrade", { vol: 0.5, pitch: 1.4 }); }
+        p.fire -= dt;
+        if (on && !p.load && p.fire <= 0) {
+          p.fire = 0.17;
+          if (p.ammo > 0) {
+            p.ammo--;
+            p.flash = 0.05;
+            shoot(p, 0, (Math.random() - 0.5) * 0.05);
+            if (p.tri) { shoot(p, 0, 0.2); shoot(p, 0, -0.2); }
+            sfx("laser", { vol: 0.5, pitch: 0.95 + Math.random() * 0.1 });
+          } else { p.fire = 0.4; sfx("click"); }
+          if (!p.ammo) { K.btn.re.classList.add("call"); if (t - p.dry > 6) { p.dry = t; K.say("🔄 O'q tugadi — o'qlang!", "#ffd23f"); } }
         }
       }
       if (!K.bot && K.opp.p) mateFire(dt);
@@ -275,30 +299,37 @@ export const mount = (el, ctx) => run(el, ctx, {
         if (K.coop) mateFire(dt);
         else {
           mate.h = turnTo(mate.h, Math.atan2(bd[0], bd[1]), dt * 8);
-          if ((botAcc += dt * (0.55 + t * 0.013) * (0.6 + Math.random() * 0.8)) >= 1) { botAcc--; mate.pts += Math.random() < 0.06 ? 6 : Math.random() < 0.25 ? 2 : 1; mate.flash = 0.08; }
+          if ((botAcc += dt * (0.36 + t * 0.008) * (0.6 + Math.random() * 0.8)) >= 1) { botAcc--; mate.pts += Math.random() < 0.06 ? 6 : Math.random() < 0.25 ? 2 : 1; mate.flash = 0.08; }
           else mate.flash -= dt;
         }
       },
       pose: () => [mate.x, mate.z, mate.h, 1, 0],
       value: () => mate.pts,
     },
-    // sinov/video: zombidan qochib, o'ljaga qarab yuradi
+    // sinov/video: zombidan qochib, o'ljaga qarab yuradi, eng yaqinini nishonga oladi va o'qlaydi
     auto() {
+      const e = nearest(p.x, p.z, 9);
+      if (p.ammo < 1 || (!e && p.ammo < 7)) reload();
+      auto.a = turnTo(auto.a || 0, e ? Math.atan2(e.x - p.x, e.z - p.z) : p.h, 0.045);
+      Object.assign(K.aim, { mouse: false, x: Math.sin(auto.a), y: Math.cos(auto.a), on: !!e && Math.abs(Math.sin(auto.a - Math.atan2(e.x - p.x, e.z - p.z))) < 0.25 });
       const d = drops[0], q = nearest(p.x, p.z, 4.2);
       const a = q ? Math.atan2(p.z - q.z, p.x - q.x) + 0.7 : d ? Math.atan2(d.z - p.z, d.x - p.x) : Math.atan2(-p.z, -p.x) + 1.1;
       return [Math.cos(a), Math.sin(a)];
     },
-    pose: () => [+p.x.toFixed(2), +p.z.toFixed(2), +p.h.toFixed(2), p.walk && !p.down ? 1 : 0, p.down ? 1 : 0],
+    pose: () => [+p.x.toFixed(2), +p.z.toFixed(2), +p.h.toFixed(2), p.walk && !p.down ? 1 : 0, p.down ? 1 : 0, p.on && !p.down ? 1 : 0],
     value: () => p.pts,
-    note: () => `❤️ ${Math.ceil(p.hp)}`,
+    note: () => `❤️ ${Math.ceil(p.hp)}  🔫 ${p.load ? "..." : p.ammo}`,
     draw(dt) {
       const o = K.opp.p;
       theirs.visible = !!o;
       if (o) {
-        if (!K.bot) Object.assign(mate, { x: o[0], z: o[1], h: o[2], walk: o[3] > 0, down: o[4] });
+        if (!K.bot) Object.assign(mate, { x: o[0], z: o[1], h: o[2], walk: o[3] > 0, down: o[4], on: o[5] > 0 });
         pose(theirs, mate.x, mate.z, mate.h, mate.walk, mate.flash, mate.down, dt);
       }
       pose(mine, p.x, p.z, p.h, p.walk && K.playing, p.flash, p.down, dt);
+      beam.visible = K.playing && !p.down && (K.aim.mouse || K.aim.on);
+      beam.material.opacity = p.load ? 0.12 : 0.35;
+      K.btn.re.style.setProperty("--k", p.load ? 1 - p.load / LOAD : p.ammo / MAG);
       mine.visible = p.inv <= 0 || p.down || Math.floor(p.inv * 14) % 2 === 0;
       lamp.position.x = p.x;
       lamp.position.z = p.z;

@@ -1,4 +1,4 @@
-// ✈️ 3D Samolyot: dengiz ustida halqalardan uchib o'ting, sharlar va qoyalarga urilmang.
+// ✈️ 3D Samolyot: dengiz ustida halqalardan uchib o'ting — ular turbo bakini to'ldiradi, uni qachon yoqishni o'zingiz hal qilasiz.
 import { run, clamp } from "./kit.js";
 import { stage, THREE } from "./kit3.js";
 import { sfx, engine } from "./sfx.js";
@@ -6,7 +6,7 @@ import { sfx, engine } from "./sfx.js";
 const LEN = 70, GAP = 46, N = 130, RX = 15, YMIN = 2, YMAX = 17, RING = 2.7;
 
 export const mount = (el, ctx) => run(el, ctx, {
-  dim: 3, len: LEN, icon: "✈️", hint: "Sudrang yoki ← ↑ ↓ → · halqalardan o'ting", stick: true,
+  dim: 3, len: LEN, icon: "✈️", hint: "Sudrang yoki ← ↑ ↓ → · halqalar turbo yig'adi\n🚀 (yoki Space) bosib turing — ochko ×2", stick: true, btns: [["go", "🚀", "r", "Turbo"]],
 }, (K) => {
   const S = stage(K, { sky: ["#3f8de0", "#ffd9b0"], fog: ["#e9d6c4", 90, 330], area: 26, fov: 62, sun: 2.4 }), { scene, camera } = S;
   const R = K.R, motor = engine({ base: 70, range: 90, vol: 0.05 });
@@ -95,12 +95,17 @@ export const mount = (el, ctx) => run(el, ctx, {
   theirs.add(tag);
   theirs.visible = false;
 
-  const pilot = () => ({ x: K.me ? 2 : -2, y: 8, z: 0, vx: 0, vy: 0, v: 30, ri: 0, ro: 0, pts: 0, combo: 0, boost: 0, spin: 0, inv: 0 });
+  const pilot = () => ({ x: K.me ? 2 : -2, y: 8, z: 0, vx: 0, vy: 0, v: 30, ri: 0, ro: 0, pts: 0, combo: 0, tank: 0, boost: 0, spin: 0, inv: 0 });
   const p = pilot(), b = K.bot ? pilot() : null;
   if (b) b.x = 2;
 
-  function fly(s, [dx, dy], dt, isMe) {
+  function fly(s, [dx, dy], dt, isMe, go) {
     s.boost = Math.max(0, s.boost - dt);
+    if (go && s.tank > 0 && !s.spin) {
+      if (isMe && !s.boost) { sfx("whoosh"); K.say("🚀 TURBO ×2", "#ff9a3f"); }
+      s.tank = Math.max(0, s.tank - dt / 2.6);
+      s.boost = 0.2;
+    }
     s.spin = Math.max(0, s.spin - dt);
     s.inv = Math.max(0, s.inv - dt);
     s.v += ((s.spin ? 16 : s.boost ? 50 : 32 + Math.min(8, K.t * 0.12)) - s.v) * Math.min(1, dt * 2.5);
@@ -113,13 +118,14 @@ export const mount = (el, ctx) => run(el, ctx, {
       const r = rings[s.ri];
       if (Math.hypot(s.x - r.x, s.y - r.y) < RING + 0.35) {
         s.combo++;
-        const add = (r.gold ? 25 : 10) + (s.combo % 5 === 0 ? 10 : 0);
+        const add = ((r.gold ? 25 : 10) + (s.combo % 5 === 0 ? 10 : 0)) * (s.boost ? 2 : 1), was = s.tank;
         s.pts += add;
-        if (s.combo % 5 === 0) s.boost = 2.2;
+        s.tank = Math.min(1, s.tank + (r.gold ? 0.5 : 0.24)); // halqa bakni to'ldiradi, yoqish — o'yinchining ishi
         if (!isMe) continue;
+        if (s.tank === 1 && was < 1) sfx("bell", { vol: 0.5 });
         r.hit = 1;
         sfx(r.gold ? "upgrade" : "coin");
-        if (s.combo % 5 === 0) { K.say(`🚀 TURBO +${add}`); sfx("whoosh"); } else K.say(`+${add}`, r.gold ? "#ffd23f" : "#fff");
+        if (s.combo % 5 === 0) { K.say(`KOMBO ×${s.combo}  +${add}`); sfx("perfect", { vol: 0.6 }); } else K.say(`+${add}`, r.gold ? "#ffd23f" : "#fff");
         S.burst(s.x, s.y, s.z + 3, { n: 18, colors: r.gold ? ["#ffd23f", "#fff"] : [K.col, "#fff"], speed: 7, up: 0, g: 2 });
       } else {
         if (isMe && s.combo >= 3) sfx("land");
@@ -163,16 +169,16 @@ export const mount = (el, ctx) => run(el, ctx, {
     m.prop.rotation.z += dt * 40;
   };
   const cam = new THREE.Vector3(p.x, p.y + 3, -10);
-  let trail = 0;
+  let trail = 0, rush = 0;
 
   return {
-    step(dt) { fly(p, K.dir(), dt, true); },
+    step(dt) { fly(p, K.dir(), dt, true, K.keys.go); },
     bot: b && {
-      step(dt) { wob += dt; bdir = autopilot(b, 2.8); fly(b, bdir, dt, false); },
+      step(dt) { wob += dt; bdir = autopilot(b, 2.8); fly(b, bdir, dt, false, b.tank > 0.95 || b.boost > 0); },
       pose: () => [b.x, b.y, b.z, -b.vx * 0.05, -b.vy * 0.03],
       value: () => b.pts,
     },
-    auto: () => autopilot(p, 0.4),
+    auto() { K.keys.go = p.tank > 0.9 || (p.boost > 0 && p.tank > 0); K.btn.go.classList.toggle("on", K.keys.go); return autopilot(p, 0.4); },
     pose: () => [+p.x.toFixed(2), +p.y.toFixed(2), +p.z.toFixed(2), +(-p.vx * 0.05 + p.spin * 6.28).toFixed(2), +(-p.vy * 0.03).toFixed(2)],
     value: () => p.pts,
     note: () => (p.combo >= 2 ? `×${p.combo}` : ""),
@@ -217,7 +223,12 @@ export const mount = (el, ctx) => run(el, ctx, {
       const e = 1 - Math.exp(-dt * 6);
       cam.x += (p.x * 0.82 - cam.x) * e;
       cam.y += (p.y * 0.86 + 3.1 - cam.y) * e;
-      camera.position.set(cam.x, cam.y, p.z - 9.5 - (p.boost ? 1.5 : 0));
+      rush += ((p.boost ? 1 : 0) - rush) * Math.min(1, dt * 5);
+      camera.zoom = 1 - rush * 0.13; // turboda ko'rish burchagi kengayadi — tezlik seziladi
+      camera.updateProjectionMatrix();
+      K.btn.go.style.setProperty("--k", p.tank);
+      K.btn.go.classList.toggle("call", p.tank === 1 && !p.boost);
+      camera.position.set(cam.x, cam.y, p.z - 9.5 - rush * 1.5);
       camera.lookAt(p.x * 0.9, p.y * 0.92 + 0.8, p.z + 14);
       S.light.position.set(p.x + 14, 40, p.z - 8);
       S.light.target.position.set(p.x, 0, p.z + 12);

@@ -470,7 +470,7 @@ export function mount(el, ctx) {
   });
   const s0 = N - 10, d0 = P[(s0 + 1) % N].clone().sub(P[s0]);
   const startPos = (k) => P[s0].clone().addScaledVector(NRM[s0], k ? -3.5 : 3.5);
-  const car = { pos: startPos(me), vx: 0, vz: 0, h: Math.atan2(d0.x, d0.z), steer: 0, idx: s0, total: -10, boost: 0, done: 0, side: 0, grass: false, hit: 0, vF: 0, vL: 0, lap: 0, last: 0 };
+  const car = { pos: startPos(me), vx: 0, vz: 0, h: Math.atan2(d0.x, d0.z), steer: 0, idx: s0, total: -10, boost: 0, done: 0, side: 0, grass: false, hit: 0, vF: 0, vL: 0, lap: 0, last: 0, tank: 0.35, strip: false, gasAt: 0, slip: 0 };
   const opp = { pos: startPos(other), h: car.h, p: -10, v: 0, s: 0 };
   cars[other].position.copy(opp.pos);
   const ghost = player({ angles: [2] }); // internetdagi raqibning yozib olingan yo'li
@@ -538,9 +538,10 @@ export function mount(el, ctx) {
 
   // ── boshqaruv ──
   const keys = {};
+  let wheel = 0; // telefondagi rul: −1 (o'ngga) … 1 (chapga)
   const onKey = (e) => {
     if (e.target.closest?.("input,textarea")) return; // chatga yozayotganda mashina yurmasin
-    const k = { ArrowUp: "gas", KeyW: "gas", ArrowDown: "brake", KeyS: "brake", ArrowLeft: "left", KeyA: "left", ArrowRight: "right", KeyD: "right" }[e.code];
+    const k = { ArrowUp: "gas", KeyW: "gas", ArrowDown: "brake", KeyS: "brake", ArrowLeft: "left", KeyA: "left", ArrowRight: "right", KeyD: "right", Space: "nitro", ShiftLeft: "nitro", ShiftRight: "nitro" }[e.code];
     if (k) {
       keys[k] = e.type === "keydown";
       e.preventDefault();
@@ -548,7 +549,7 @@ export function mount(el, ctx) {
   };
   addEventListener("keydown", onKey);
   addEventListener("keyup", onKey);
-  const onBlur = () => { for (const k in keys) keys[k] = false; }; // oynadan chiqilsa gaz "yopishib" qolmasin
+  const onBlur = () => { for (const k in keys) keys[k] = false; wheel = 0; }; // oynadan chiqilsa gaz "yopishib" qolmasin
   addEventListener("blur", onBlur);
 
   // tezlik chiziqlari (yuqori tezlik / nitro)
@@ -562,8 +563,8 @@ export function mount(el, ctx) {
   hud.className = "hud";
   hud.innerHTML = `<div class="tl"></div><div class="tr"></div><div class="center"></div><div class="bottom"></div>
     <canvas width="150" height="120" style="position:absolute;top:56px;right:12px;width:120px;height:96px;border-radius:12px;background:#0f0f13a0;border:1px solid #ffffff14"></canvas>
-    <div class="pad l"><button data-k="left" aria-label="Chapga">◀</button><button data-k="right" aria-label="O'ngga">▶</button></div>
-    <div class="pad r"><button data-k="brake" aria-label="Tormoz">■</button>${touch ? "" : '<button data-k="gas" aria-label="Gaz">▲</button>'}</div>`;
+    ${touch ? '<div class="pad l"><div class="wheel" role="slider" aria-label="Rul"><i></i><i></i><i></i></div></div>' : `<div class="pad l"><button data-k="left" aria-label="Chapga">◀</button><button data-k="right" aria-label="O'ngga">▶</button></div>`}
+    <div class="pad r pedals"><button data-k="nitro" aria-label="Nitro">🔥</button><button data-k="brake" aria-label="Tormoz">■</button><button data-k="gas" class="big" aria-label="Gaz">▲</button></div>`;
   el.append(hud);
   hud.querySelectorAll(".pad button").forEach((b) => {
     const set = (v) => (e) => {
@@ -574,6 +575,13 @@ export function mount(el, ctx) {
     b.onpointerdown = set(true);
     b.onpointerup = b.onpointerleave = b.onpointercancel = set(false);
   });
+  const nitroB = hud.querySelector("[data-k=nitro]"), rul = hud.querySelector(".wheel");
+  if (rul) { // rulni barmoq bilan chapga-o'ngga aylantirasiz; qo'yib yuborilsa to'g'rilanadi
+    let from = null;
+    rul.onpointerdown = (e) => { e.preventDefault(); rul.setPointerCapture(e.pointerId); from = e.clientX; };
+    rul.onpointermove = (e) => { if (from !== null) wheel = clamp((from - e.clientX) / 58, -1, 1); };
+    rul.onpointerup = rul.onpointercancel = rul.onlostpointercapture = () => { from = null; wheel = 0; };
+  }
   const [tl, tr, center, bottom, mapC] = hud.children;
   // mini xarita
   const mg = mapC.getContext("2d");
@@ -625,19 +633,24 @@ export function mount(el, ctx) {
     const fx = Math.sin(car.h), fz = Math.cos(car.h);
     let vF = car.vx * fx + car.vz * fz, vL = -car.vx * fz + car.vz * fx;
     car.grass = Math.abs(car.side) > HALF + KERB;
-    if (racing && Math.abs(car.side) < HALF && BOOST.some((b) => Math.abs(b - car.idx) < 3)) car.boost = 1.4;
+    // sariq chiziq nitro bakini to'ldiradi, yoqish — o'yinchining ishi
+    const strip = racing && Math.abs(car.side) < HALF && BOOST.some((b) => Math.abs(b - car.idx) < 3);
+    if (strip && !car.strip && !car.done) { car.tank = Math.min(1, car.tank + 0.45); sfx("upgrade", { vol: 0.6 }); flash = 0.9; flashText = "🔥 Nitro +"; }
+    car.strip = strip;
+    if (racing && keys.nitro && car.tank > 0 && !car.done) { car.tank = Math.max(0, car.tank - dt / 3.1); car.boost = Math.max(car.boost, 0.12); }
     car.boost = Math.max(0, car.boost - dt);
+    car.slip = Math.max(0, car.slip - dt);
     const vmax = car.grass ? 24 : car.boost > 0 ? 80 : 60;
-    const gas = racing && !car.done && (keys.gas || (touch && !keys.brake));
+    const gas = racing && !car.done && (keys.gas || keys.nitro) && !keys.brake;
     const brake = racing && keys.brake;
-    if (gas) vF += (car.boost > 0 ? 34 : 22) * dt * Math.max(0, 1 - vF / vmax);
+    if (gas) vF += (car.slip ? 5 : car.boost > 0 ? 34 : 22) * dt * Math.max(0, 1 - vF / vmax);
     if (vF > vmax) vF += (vmax - vF) * Math.min(1, dt * 1.5); // o'tga chiqsa — silliq sekinlashadi
     if (brake) vF -= (vF > 0.5 ? 40 : 8) * dt;
     if (!gas && !brake) vF -= Math.sign(vF) * Math.min(Math.abs(vF), 5 * dt);
     vF = Math.max(vF, -10);
     // rul silliq buriladi; tezlikda burilish kamayadi (yo'qsa mashina "aylanib" ketadi)
-    const target = racing ? (keys.left ? 1 : 0) - (keys.right ? 1 : 0) : 0;
-    car.steer += (target - car.steer) * Math.min(1, dt * 7);
+    const target = racing ? clamp((keys.left ? 1 : 0) - (keys.right ? 1 : 0) + wheel, -1, 1) : 0;
+    car.steer += (target - car.steer) * Math.min(1, dt * (wheel ? 12 : 7));
     car.h += car.steer * 2.1 * (Math.max(-1, Math.min(1, vF / 10)) / (1 + (vF * vF) / 3600)) * dt;
     vL += car.steer * vF * 0.7 * dt;              // burilishda biroz sirpanish (drift)
     vL *= Math.exp(-(car.grass ? 4 : 9) * dt);    // shinalar yon sirpanishni so'ndiradi
@@ -728,7 +741,15 @@ export function mount(el, ctx) {
     const sec = Math.ceil(left);
     if (sec !== lastSec && sec >= 1 && sec <= 3) sfx("beep");
     lastSec = sec;
-    if (left <= 0 && !goPlayed) { goPlayed = true; sfx("go"); }
+    // start: gazni aynan "GO!" oldidan bosgan otilib chiqadi, erta bosib turgan — joyida g'ildirak aylantiradi
+    if (!(keys.gas || keys.nitro)) car.gasAt = 0; else if (!car.gasAt) car.gasAt = now;
+    if (left <= 0 && !goPlayed) {
+      goPlayed = true;
+      sfx("go");
+      const held = car.gasAt && left > -1 ? now - car.gasAt : 9;
+      if (held < 0.75) { car.boost = 1.1; flash = 1.6; flashText = "🚀 Zo'r start!"; sfx("perfect"); }
+      else if (car.gasAt && held > 1.3) { car.slip = 0.8; flash = 1.6; flashText = "Erta bosdingiz!"; sfx("screech"); }
+    }
 
     if (racing && !car.done) {
       const lap = Math.floor(car.total / N);
@@ -812,7 +833,7 @@ export function mount(el, ctx) {
     const fx = Math.sin(car.h), fz = Math.cos(car.h), spd = Math.hypot(car.vx, car.vz);
     const onTrack = Math.abs(car.side) < HALF + KERB;
     // chang (o'tda), shina tutuni (sirpanish/qattiq tormoz)
-    const slide = Math.abs(car.vL) > 3.2 || (keys.brake && car.vF > 18);
+    const slide = Math.abs(car.vL) > 3.2 || car.slip > 0 || (keys.brake && car.vF > 18);
     if (car.grass && Math.abs(car.vF) > 8) puff(car.pos.x - fx * 2, car.pos.z - fz * 2, DUST, 0.55);
     if (slide && onTrack && Math.random() < 0.7) puff(car.pos.x - fx * 2, car.pos.z - fz * 2, TYRE, Math.min(0.6, 0.15 + Math.abs(car.vL) * 0.06));
     // shina izlari
@@ -842,7 +863,7 @@ export function mount(el, ctx) {
     }
     wasBoost = car.boost > 0;
     // dvigatel: uzatmalar bilan; joyida turib gaz bossangiz "o'kirgan" ovoz
-    const v = Math.abs(car.vF), gas = keys.gas || (touch && !keys.brake);
+    const v = Math.abs(car.vF), gas = keys.gas || keys.nitro;
     let ng = 0;
     while (ng < 5 && v > GEARS[ng]) ng++;
     const lo = ng ? GEARS[ng - 1] * 0.62 : 0, rpmT = !racing && !car.done ? (gas && left < 3.5 ? 0.85 : 0.12) : clamp((v - lo) / (GEARS[ng] - lo), 0.12, 1);
@@ -877,7 +898,12 @@ export function mount(el, ctx) {
     spec = clamp(spec + (watching ? dt : -dt) / 1.5, 0, 1);
     const k = spec * spec * (3 - 2 * spec);
     focus.lerpVectors(car.pos, o.position, k);
-    o.children.forEach((ch) => ch.isSprite && (ch.visible = k < 0.5)); // kuzatganda ism yozuvi ko'rinishni to'smasin
+    const near = camera.position.distanceTo(o.position);
+    o.children.forEach((ch) => { // raqib yaqin kelsa yoki uni kuzatsangiz, ism yozuvi ko'rinishni to'smasin
+      if (!ch.isSprite) return;
+      ch.visible = k < 0.5 && near > 7;
+      ch.scale.set(5, 1.25, 1).multiplyScalar(Math.min(1, near / 30));
+    });
     const speed = watching ? Math.abs(opp.v) : spd;
     camYaw = angLerp(camYaw, angLerp(car.h, o.rotation.y, k), ease(5));
     camDist += (7.2 + Math.min(speed, 70) * 0.015 + (car.boost > 0 && !watching ? 0.8 : 0) - camDist) * ease(3);
@@ -925,9 +951,12 @@ export function mount(el, ctx) {
     bottom.textContent = watching
       ? `👀 ${WHO} kuzatyapsiz · ${Math.round(Math.abs(opp.v) * 3.6)} km/soat · ${fmt(Math.max(0, now - ctx.t0))}`
       : `${kmh} km/soat · ${gear + 1}-uzatma · ${fmt(Math.max(0, car.done || now - ctx.t0))}`;
+    nitroB.style.setProperty("--k", car.tank);
+    nitroB.classList.toggle("call", car.tank > 0.9 && racing && !car.done);
+    if (rul) rul.style.transform = `rotate(${-car.steer * 100}deg)`;
     flash = Math.max(0, flash - dt);
     const fin = ctx.coop ? `${fmt(car.done)} · oltin vaqtning ${pct(car.done)}%` : fmt(car.done);
-    const count = over ? "" : left > 3 ? "Tayyorlaning" : left > 0 ? String(Math.ceil(left)) : left > -1 ? "GO!"
+    const count = over ? "" : left > 3 ? (touch ? "Gaz ▲ · rulni buring · 🔥 nitro" : "↑ gaz · ← → rul · Space — nitro") : left > 0 ? String(Math.ceil(left)) : left > -1 ? "GO!"
       : car.done ? (now - ctx.t0 - car.done < 3 || !watching ? `Marra! ${fin}\nNatijani kutamiz...` : "")
       : wrongT > 0.8 ? "⛔ Teskari yo'nalish!\nOrqaga buriling" : flash ? flashText : "";
     if (count !== lastCount) {
@@ -958,7 +987,7 @@ export function mount(el, ctx) {
       ghost.push(s.rt[other]?.tr);
     },
     get debug() {
-      return { car: { total: car.total, v: car.vF, side: car.side }, opp: [opp.pos.x, opp.pos.z, opp.p], bot: bot && { total: bot.total, v: bot.v, side: bot.side, done: bot.done }, corners: corners.length };
+      return { car: { total: car.total, v: car.vF, side: car.side, tank: car.tank }, opp: [opp.pos.x, opp.pos.z, opp.p], bot: bot && { total: bot.total, v: bot.v, side: bot.side, done: bot.done }, corners: corners.length };
     },
     destroy() {
       cancelAnimationFrame(raf);

@@ -95,6 +95,23 @@ for bad in ["x", [], {"total": "9", "money": 1, "day": 1}, {**cafe, "total": 999
         pass
 assert pizza()["save"]["total"] == 90
 
+
+# avtomoyka, shashlikxona, kulolchilik: har birining puli alohida turadi
+def shop(game, save=None):
+    return room.handle({"op": "save", "game": game, "tg": init_data(vali), **({"save": save} if save else {})})
+
+
+pots = {"total": 7, "money": 7, "day": 1}
+assert shop("kulol") == {"save": None} and shop("kulol", pots) == shop("kulol") == {"save": pots}
+assert shop("pizza") == pizza() and shop("moyka") == shop("kabob") == {"save": None}
+for bad in ("hoop", "room", None):
+    try:
+        shop(bad)
+        raise SystemExit(f"begona kalitga saqlandi: {bad}")
+    except room.Bad:
+        pass
+assert {g["key"] for g in room.handle({"op": "list"})["games"] if g.get("own")} == set(room.SHOPS)
+
 bot.handle({"message": {"text": f"/start r{rid}", "chat": {"id": 2, "type": "private"}, "from": vali}})
 btn = calls[-1][1]["reply_markup"]["inline_keyboard"][0][0]
 assert btn["web_app"]["url"].endswith(f"/?room={rid}") and "Minora" in calls[-1][1]["text"]

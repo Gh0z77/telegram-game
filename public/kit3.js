@@ -3,7 +3,7 @@ import * as THREE from "three";
 
 export { THREE };
 
-export function stage(K, { sky = ["#7fb8ff", "#dff0ff"], fog, fov = 60, sun = 2, hemi = 1.3, area = 14 } = {}) {
+export function stage(K, { sky = ["#7fb8ff", "#dff0ff"], fog, fov = 60, sun = 2, hemi = 1.3, area = 14, bit = new THREE.BoxGeometry(1, 1, 1) } = {}) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
@@ -32,16 +32,23 @@ export function stage(K, { sky = ["#7fb8ff", "#dff0ff"], fog, fov = 60, sun = 2,
   ro.observe(K.el);
   resize();
 
-  // zarrachalar: bitta InstancedMesh, shuning uchun yuzlab uchqun ham telefonni qiynamaydi
-  const N = 260, inst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial(), N);
+  // zarrachalar (bit — shakli): bitta InstancedMesh, shuning uchun yuzlab uchqun ham telefonni qiynamaydi
+  const N = 260, inst = new THREE.InstancedMesh(bit, new THREE.MeshBasicMaterial(), N);
   inst.frustumCulled = false;
   const parts = Array.from({ length: N }, () => ({ life: 0, t: 1, p: new THREE.Vector3(), v: new THREE.Vector3(), s: 0, g: 0 }));
   const m4 = new THREE.Matrix4(), c = new THREE.Color();
   for (let i = 0; i < N; i++) { inst.setMatrixAt(i, m4.makeScale(0, 0, 0)); inst.setColorAt(i, c.set("#fff")); }
   scene.add(inst);
   let next = 0;
+  const ray = new THREE.Raycaster(), nd = new THREE.Vector2(), hit = new THREE.Vector3(), plane = new THREE.Plane(new THREE.Vector3(0, 1, 0));
 
   return {
+    /** Ekrandagi (px, py) nuqta ostidagi joy: y balandlikdagi tekislikda [x, z]. */
+    pick(px, py, y = 0) {
+      ray.setFromCamera(nd.set((px / (K.el.clientWidth || 1)) * 2 - 1, 1 - (py / (K.el.clientHeight || 1)) * 2), camera);
+      plane.constant = -y;
+      return ray.ray.intersectPlane(plane, hit) ? [hit.x, hit.z] : null;
+    },
     renderer, scene, camera, light,
     mat: (color, x = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.75, ...x }),
     /** Qutili model: [[w,h,d, x,y,z, rang], ...] */
@@ -77,6 +84,7 @@ export function stage(K, { sky = ["#7fb8ff", "#dff0ff"], fog, fov = 60, sun = 2,
       g.fillText(text, 128, 44, 240);
       const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv), depthTest: false, transparent: true }));
       s.scale.set(3.2, 0.8, 1);
+      s.onBeforeRender = (r, sc, cam) => s.scale.set(3.2, 0.8, 1).multiplyScalar(Math.min(1, cam.position.distanceTo(s.getWorldPosition(hit)) / 14)); // yaqin kelganda ekranni to'smasin
       return s;
     },
     render(dt, show = () => renderer.render(scene, camera)) {

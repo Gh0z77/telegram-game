@@ -3,55 +3,16 @@
 import * as CANNON from "cannon-es";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { stage, THREE } from "./kit3.js";
-import { tex, put, fuse, mat, box } from "./pizza-people.js";
+import { tex, put, fuse, mat, box, rad, cyl, ball, VC, wood, brick, tiles, soft, city, FLAME } from "./craft-3d.js";
 import { Pie, CAKE, model } from "./pizza-pie.js";
 import { SAUCES, rng } from "./pizza-sim.js";
 
 export { THREE, Pie, CAKE };
 export const OVEN = 18, CUT = -16, HALL = -60; // stansiyalar: pech va taxta x bo'yicha, zal z bo'yicha uzoqda
 export const FIRE = -Math.PI / 2; // olov pechning orqasida
-const R = rng(77), rnd = (a, b) => a + R() * (b - a), rad = Math.PI / 180;
-const cyl = (a, b, h, s = 24, open) => new THREE.CylinderGeometry(a, b, h, s, 1, !!open), ball = (r, w = 18, h = 12) => new THREE.SphereGeometry(r, w, h);
-const VC = (o) => mat({ vertexColors: true, ...o });
+const R = rng(77), rnd = (a, b) => a + R() * (b - a);
 
 // ───────────── chizilgan teksturalar ─────────────
-const wood = (base, dark, planks, rep) => tex(512, 512, (g) => {
-  g.fillStyle = base; g.fillRect(0, 0, 512, 512);
-  const h = 512 / planks;
-  for (let p = 0; p < planks; p++) {
-    g.fillStyle = `rgba(0,0,0,${rnd(0, 0.16)})`; g.fillRect(0, p * h, 512, h);
-    for (let i = 0; i < 30; i++) {
-      const y = p * h + R() * h, k = 1 + Math.floor(R() * 3), f = R() * 6, a = rnd(0.5, 3);
-      g.strokeStyle = `rgba(${dark},${rnd(0.05, 0.2)})`; g.lineWidth = rnd(0.6, 2.2); g.beginPath();
-      for (let x = 0; x <= 512; x += 16) g.lineTo(x, Math.max(p * h + 1, Math.min(p * h + h - 1, y + Math.sin((x / 512) * 6.283 * k + f) * a)));
-      g.stroke();
-    }
-    g.fillStyle = "rgba(0,0,0,.4)"; g.fillRect(0, p * h, 512, 2.5); g.fillStyle = "rgba(255,255,255,.07)"; g.fillRect(0, p * h + 2.5, 512, 1.5);
-  }
-}, rep);
-const brick = (rep, a = "#a8482f", mortar = "#6d5548") => tex(256, 256, (g) => {
-  g.fillStyle = mortar; g.fillRect(0, 0, 256, 256);
-  for (let r = 0; r < 8; r++) for (let c = -1; c < 4; c++) {
-    const x = c * 64 + (r % 2) * 32, y = r * 32;
-    for (const q of [0, 256]) { if (x + q > 256) continue; g.fillStyle = a; g.fillRect(x + q + 2, y + 2, 60, 28); }
-    const s = rnd(-0.22, 0.16); g.fillStyle = s < 0 ? `rgba(0,0,0,${-s})` : `rgba(255,190,140,${s})`; g.fillRect(x + 2, y + 2, 60, 28);
-    for (let i = 0; i < 9; i++) { g.fillStyle = `rgba(${R() < 0.5 ? "0,0,0" : "255,210,170"},.12)`; g.fillRect(x + 2 + R() * 54, y + 2 + R() * 24, rnd(2, 7), rnd(1, 4)); }
-  }
-}, rep);
-const tiles = (n, a, b, line, rep) => tex(256, 256, (g) => { const s = 256 / n; for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { g.fillStyle = (i + j) % 2 ? a : b; g.fillRect(i * s, j * s, s, s); const l = g.createLinearGradient(i * s, j * s, i * s + s, j * s + s); l.addColorStop(0, "#ffffff24"); l.addColorStop(1, "#00000018"); g.fillStyle = l; g.fillRect(i * s, j * s, s, s); g.strokeStyle = line; g.lineWidth = 3; g.strokeRect(i * s, j * s, s, s); } }, rep);
-const soft = () => tex(64, 64, (g) => { const l = g.createRadialGradient(32, 32, 2, 32, 32, 31); l.addColorStop(0, "#ffffffcc"); l.addColorStop(0.5, "#ffffff44"); l.addColorStop(1, "#ffffff00"); g.fillStyle = l; g.fillRect(0, 0, 64, 64); });
-
-/** Deraza ortidagi shahar: gumbazli Samarqand manzarasi. */
-const city = () => tex(512, 384, (g) => {
-  const l = g.createLinearGradient(0, 0, 0, 384); l.addColorStop(0, "#3f6fc4"); l.addColorStop(0.55, "#ffb27a"); l.addColorStop(1, "#ffd9a0"); g.fillStyle = l; g.fillRect(0, 0, 512, 384);
-  g.fillStyle = "#fff3cf"; g.beginPath(); g.arc(380, 150, 34, 0, 7); g.fill();
-  const tower = (x, w, h, c) => { g.fillStyle = c; g.fillRect(x, 384 - h, w, h); g.fillStyle = "#2f9fb0"; g.fillRect(x - 3, 384 - h, w + 6, 9); g.beginPath(); g.arc(x + w / 2, 384 - h, w * 0.55, Math.PI, 0); g.fill(); };
-  tower(30, 22, 190, "#b7774c"); tower(214, 22, 200, "#b7774c"); tower(440, 24, 170, "#a96c45");
-  g.fillStyle = "#c98a58"; g.fillRect(60, 220, 150, 164); g.fillStyle = "#2a7f95"; g.fillRect(68, 228, 134, 10);
-  g.fillStyle = "#1f5d78"; g.beginPath(); g.moveTo(90, 384); g.lineTo(90, 290); g.quadraticCurveTo(100, 250, 135, 244); g.quadraticCurveTo(170, 250, 180, 290); g.lineTo(180, 384); g.fill();
-  g.fillStyle = "#2fb0bf"; g.beginPath(); g.moveTo(268, 262); g.bezierCurveTo(262, 180, 320, 176, 330, 140); g.bezierCurveTo(340, 176, 398, 180, 392, 262); g.fill(); g.fillStyle = "#c98a58"; g.fillRect(262, 262, 136, 122); g.fillStyle = "#2a7f95"; g.fillRect(262, 270, 136, 12);
-  g.fillStyle = "#3d6b3f"; for (let x = -10; x < 520; x += 36) { g.beginPath(); g.arc(x, 380, 24 + (x % 3) * 6, 0, 7); g.fill(); }
-});
 const menu = () => tex(512, 320, (g) => {
   g.fillStyle = "#1d2a26"; g.fillRect(0, 0, 512, 320); g.fillStyle = "#ffffff0a"; for (let i = 0; i < 40; i++) g.fillRect(R() * 512, R() * 320, rnd(30, 160), rnd(2, 8));
   g.fillStyle = "#ffe9b8"; g.font = "800 46px Manrope,sans-serif"; g.textAlign = "center"; g.fillText("M E N Y U", 256, 62);
@@ -63,16 +24,6 @@ const art = (n) => tex(256, 200, (g) => {
   if (n === 1) { c(196, 50, 22, "#ffd23f"); g.fillStyle = "#4f7fa8"; g.beginPath(); g.moveTo(0, 200); g.lineTo(80, 70); g.lineTo(140, 150); g.lineTo(186, 90); g.lineTo(256, 200); g.fill(); g.fillStyle = "#fff"; g.beginPath(); g.moveTo(80, 70); g.lineTo(62, 100); g.lineTo(98, 98); g.fill(); }
   if (n === 2) { c(100, 120, 40, "#d8321f"); c(156, 124, 38, "#e8452e"); g.fillStyle = "#2f8f3c"; g.beginPath(); g.ellipse(112, 74, 34, 14, 0.5, 0, 7); g.ellipse(160, 76, 30, 12, -0.5, 0, 7); g.fill(); }
 });
-
-const FLAME = { // olov: shovqin tepaga oqadi
-  vertexShader: "varying vec2 v; void main() { v = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }",
-  fragmentShader: `uniform float t, s, k; varying vec2 v;
-    float h(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-    float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
-    void main() { vec2 p = vec2((v.x - .5) * 2., v.y); float q = n(vec2(p.x * 2.4 + s, p.y * 2.6 - t * 2.1)) * .6 + n(vec2(p.x * 5. - s, p.y * 5. - t * 3.4)) * .4;
-      float a = (1. - abs(p.x) * (1. + p.y * .7) - p.y * 1.02 + (q - .5) * (.5 + p.y * 1.5)) * k; vec3 c = mix(vec3(1., .16, .02), vec3(1., .52, .06), smoothstep(.1, .45, a)); c = mix(c, vec3(1., .92, .55), smoothstep(.42, .85, a));
-      gl_FragColor = vec4(c * smoothstep(0., .3, a), 1.); }`,
-};
 
 /** o: { items: [masalliq kalitlari], up: yaxshilanishlar, sign: pitseriya nomi } */
 export function kitchen(K, o) {

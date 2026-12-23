@@ -291,3 +291,12 @@ export function dayPlan(s) {
   });
   return { title: e[0], note: e[1], list, gap: Math.max(9, 24 - d) * (e[3] || 1), wait: (d === 1 ? 999 : Math.max(85, 135 - d * 3)) * g.wait, goal: Math.round(list.reduce((a, o) => a + o.price * (o.vip ? 2 : 1), 0) * 0.95 / 5) * 5 };
 }
+
+/** Do'kon oynalari (shop.js) uchun pitseriya tavsifi. */
+export const BIZ = {
+  key: "pizza", count: "pizzas", icon: "🍕", unit: "pitsa", client: "mijoz", open: "Eshikni ochish", clean, newer, rank, plan: dayPlan,
+  tabs: [["ing", "🍅 Masalliq"], ["osh", "🔥 Oshxona"], ["zal", "🛋️ Zal"]],
+  goods: (d, tab) => (tab === "ing"
+    ? Object.entries({ ...SAUCES, ...TOPS }).filter(([, v]) => v.price).map(([k, v]) => ({ k, img: true, name: v.name, about: SAUCES[k] ? "Yangi sous — buyurtmalar qimmatroq" : `Yangi masalliq — bo'lagi ${v.unit} ming`, lv: d.ing.includes(k) ? 1 : 0, price: [v.price] }))
+    : Object.entries(UPS).filter(([, u]) => u.tab === tab).map(([k, u]) => ({ k, icon: u.icon, name: u.name, about: u.about, lv: d.up[k] || 0, price: u.price }))),
+};

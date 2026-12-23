@@ -119,6 +119,15 @@ const SOUNDS = {
   crust: (v) => { for (let i = 0; i < 4; i++) hiss({ kind: "bandpass", f: 1800 + Math.random() * 1600, q: 2, dur: 0.03, vol: 0.4 * v, at: i * 0.045 + Math.random() * 0.02 }); },
   munch: (v) => { for (let i = 0; i < 3; i++) hiss({ kind: "bandpass", f: 900 + Math.random() * 500, q: 1.5, dur: 0.07, vol: 0.5 * v, at: i * 0.21 }); },
   mumble: (v, p, k = 1) => { for (let i = 0; i < 6; i++) { const f = (150 + Math.random() * 90) * k; tone({ type: "triangle", f, f2: f * (0.8 + Math.random() * 0.5), dur: 0.07, vol: 0.16 * v, at: i * 0.095, pan: p }); hiss({ kind: "bandpass", f: 700 + Math.random() * 1500, q: 6, dur: 0.05, vol: 0.12 * v, at: i * 0.095, pan: p }); } },
+  // avtomoyka, shashlikxona, kulolchilik
+  squeak: (v, p, k = 1) => tone({ f: 900 * k, f2: 1500 * k, dur: 0.07, vol: 0.12 * v, attack: 0.02 }),
+  bubble: (v, p, k = 1) => tone({ f: 420 * k, f2: 1100 * k, dur: 0.06, vol: 0.16 * v }),
+  honk: (v) => { for (const at of [0, 0.17]) { tone({ type: "square", f: 415, dur: 0.11, vol: 0.09 * v, at }); tone({ type: "square", f: 523, dur: 0.11, vol: 0.09 * v, at }); } },
+  rev: (v) => { tone({ type: "sawtooth", f: 70, f2: 190, dur: 0.5, vol: 0.22 * v, attack: 0.06 }); hiss({ f: 500, f2: 900, dur: 0.5, vol: 0.2 * v, attack: 0.06 }); },
+  splash: (v) => { hiss({ kind: "bandpass", f: 900, f2: 2600, q: 0.8, dur: 0.35, vol: 0.5 * v, attack: 0.02 }); for (let i = 0; i < 4; i++) tone({ f: 500 + Math.random() * 700, f2: 1300, dur: 0.05, vol: 0.06 * v, at: 0.08 + i * 0.05 }); },
+  clank: (v, p, k = 1) => { for (const [f, d] of [[1240, 0.22], [1870, 0.14], [2790, 0.08]]) tone({ type: "triangle", f: f * k, dur: d, vol: 0.14 * v }); },
+  fire: (v) => { hiss({ f: 300, f2: 900, dur: 0.5, vol: 0.6 * v, attack: 0.08 }); hiss({ kind: "highpass", f: 3000, dur: 0.05, vol: 0.2 * v, at: 0.1 }); },
+  sparkle: (v, p, k = 1) => notes([1568, 2093, 2637, 3136].map((f) => f * k), "sine", 0.045, 0.09 * v, 0.22),
   star: (v, p, k = 1) => { tone({ type: "triangle", f: 660 * k, dur: 0.22, vol: 0.4 * v }); tone({ f: 1320 * k, dur: 0.3, vol: 0.16 * v }); },
   meow: (v) => { tone({ type: "sawtooth", f: 520, f2: 880, dur: 0.18, vol: 0.12 * v, attack: 0.05 }); tone({ type: "sawtooth", f: 860, f2: 430, dur: 0.32, vol: 0.12 * v, at: 0.2, attack: 0.03 }); },
 };
@@ -159,6 +168,21 @@ export function engine({ base = 45, range = 150, vol = 0.1, kind = "car" } = {})
       g.gain.setTargetAtTime(0, ac.currentTime, 0.05);
       setTimeout(() => { o1.stop(); o2.stop(); g.disconnect(); }, 300);
     },
+  };
+}
+
+/** Uzluksiz shovqin: suv oqimi, jaz-buz, g'ildirak guvillashi. set(kuch 0..1, balandlik), stop(). */
+export function stream({ f = 2400, q = 0.6, kind = "bandpass", vol = 0.3 } = {}) {
+  let g = null, flt = null, src = null, was = 0;
+  return {
+    set(k, pitch = 1) {
+      if (!g) { if (k <= 0.01 || muted || !A()) return; g = ac.createGain(); flt = ac.createBiquadFilter(); src = noiseSrc(); flt.type = kind; flt.Q.value = q; g.gain.value = 0; src.connect(flt); flt.connect(g); g.connect(master); src.start(); }
+      const v = muted ? 0 : vol * k;
+      if (Math.abs(v - was) < 0.004 && k > 0.01) return;
+      was = v;
+      g.gain.setTargetAtTime(v, ac.currentTime, 0.05); flt.frequency.setTargetAtTime(f * pitch, ac.currentTime, 0.06);
+    },
+    stop() { if (!g) return; g.gain.setTargetAtTime(0, ac.currentTime, 0.05); const s = src, x = g; g = null; setTimeout(() => { s.stop(); x.disconnect(); }, 300); },
   };
 }
 

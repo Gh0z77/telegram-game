@@ -873,7 +873,7 @@ class Live(Game):
 
 
 class Race(Live):
-    key, name, emoji, rules = "race", "3D Poyga", "🏎️", "3 aylana! Sariq chiziqlar tezlatadi. Yo'ldan chiqsangiz sekinlashasiz."
+    key, name, emoji, rules = "race", "3D Poyga", "🏎️", "3 aylana! Gaz, rul va nitro — hammasi qo'lingizda. Sariq chiziqlar nitro bakini to'ldiradi."
     unit = " s"
     max_time, worst = 240, 999
 
@@ -882,14 +882,14 @@ class Race(Live):
 
 
 class Space(Live):
-    key, name, emoji, rules = "space", "Kosmik jang", "🚀", "60 soniya asteroidlarni urib tushiring. Ko'p ochko yig'gan yutadi!"
+    key, name, emoji, rules = "space", "Kosmik jang", "🚀", "60 soniya asteroidlarni o'zingiz otib tushiring, qurol qizib ketmasin. Ko'p ochko yig'gan yutadi!"
     unit = " ochko"
 
 
 class SpaceCoop(Space):
-    key, name, emoji, rules = "spaceco", "Kosmik jamoa", "🛸", "Birgalikda 60 soniyada 400 ochko yig'ing!"
+    key, name, emoji, rules = "spaceco", "Kosmik jamoa", "🛸", "Birgalikda 60 soniyada 1500 ochko yig'ing!"
     coop = True
-    TARGET = 400
+    TARGET = target = 1500
 
     def decide(self, a, b):
         self.team(a + b >= self.TARGET)
@@ -921,14 +921,14 @@ class StackCoop(Stack):
 
 
 class Runner(Live):
-    key, name, emoji, rules = "run", "Parkur poyga", "🏃", "Sakrang, to'siqlardan qoching, tanga yig'ing. Kim uzoqqa borsa — yutadi!"
+    key, name, emoji, rules = "run", "Parkur poyga", "🏃", "90 soniya yuguring va sakrang, tanga yig'ing. Yiqilsangiz — vaqt yo'qotasiz. Kim uzoqqa borsa — yutadi!"
     dim, file = "2D", "runner"
     unit = " m"
     max_time = 130
 
 
 class Base(Live):
-    key, name, emoji, rules = "base", "Baza mudofaasi", "🏰", "Minoralar quring, kuchaytiring, qal'ani himoya qiling va raqibga dushman yuboring!"
+    key, name, emoji, rules = "base", "Baza mudofaasi", "🏰", "Minoralar quring, tangalarni yig'ing, qal'a to'pini oting va raqibga dushman yuboring!"
     dim, file = "2D", "base"
     unit = " ball"
     max_time = 330
@@ -964,9 +964,9 @@ class TankCoop(Tank):
 
 
 class RunnerCoop(Runner):
-    key, name, emoji, rules = "runco", "Parkur jamoasi", "🧗", "Ikkalangiz birga jami 400 metr yuguring!"
+    key, name, emoji, rules = "runco", "Parkur jamoasi", "🧗", "Ikkalangiz birga jami 2000 metr yuguring!"
     coop = True
-    TARGET = 400
+    TARGET = target = 2000
 
     def decide(self, a, b):
         self.team(a + b >= self.TARGET)
@@ -987,21 +987,34 @@ def timed(key, dim, name, emoji, rules, co_name, co_emoji, co_rules, unit, targe
 
 
 # yangi o'yinlar: public/<key>.js (max_time = o'yin vaqti + 20 s)
+SHOPS = {  # doimiy "o'z biznesim" rejimi bor o'yinlar: [nomi, izohi]; saqlangan puli bazada "<o'yin>:<odam>" kalitida
+    "pizza": ["Mening pitseriyam", "Doimiy o'yin: pul yig'ing, yangi masalliq, pech va bezaklar oling. Hammasi saqlanib qoladi."],
+    "moyka": ["Mening avtomoykam", "Doimiy o'yin: iflos mashinalarni yuving, kuchli nasos va yangi uskunalar oling. Hammasi saqlanib qoladi."],
+    "kabob": ["Mening shashlikxonam", "Doimiy o'yin: shashlik soting, yangi go'sht, katta mangal va bezaklar oling. Hammasi saqlanib qoladi."],
+    "kulol": ["Mening ustaxonam", "Doimiy o'yin: loydan idish yasab soting, yangi bo'yoq va pech oling. Hammasi saqlanib qoladi."],
+}
+
 TIMED = [
-    timed("pizza", "3D", "3D Pitseriya", "🍕", "Xamirni yoying, sousni o'zingiz surting, pishirib soting! 150 soniyada kim ko'p pul topadi?",
+    timed("pizza", "3D", "3D Pitseriya", "🍕", "Xamirni yoying, sousni surting, pechga o'zingiz suring va soting! 150 soniyada kim ko'p pul topadi?",
           "Oshpazlar jamoasi", "👨‍🍳", "Ikkalangiz birga {} ming so'mlik pitsa soting!", " ming", 300, 170),
+    timed("kabob", "3D", "3D Shashlikxona", "🍢", "Sixga o'zingiz tering, tuzlang, cho'g'ni yelpib aylantirib pishiring! 150 soniyada kim ko'p pul topadi?",
+          "Mangal jamoasi", "🔥", "Ikkalangiz birga {} ming so'mlik shashlik soting!", " ming", 300, 170),
+    timed("moyka", "3D", "3D Avtomoyka", "🚿", "Iflos mashinani suv, ko'pik va gubka bilan yaltirating! 150 soniyada kim ko'p pul topadi?",
+          "Moykachilar jamoasi", "🧽", "Ikkalangiz birga {} ming so'mlik mashina yuving!", " ming", 400, 170),
+    timed("kulol", "3D", "3D Kulolchilik", "🏺", "Loyni charxda barmoq bilan shakllantiring, bo'yang va xumdonda pishiring! 150 soniyada kim ko'p pul topadi?",
+          "Kulollar jamoasi", "🎨", "Ikkalangiz birga {} ming so'mlik idish yasab soting!", " ming", 200, 170),
     timed("hoop", "3D", "3D Basketbol", "🏀", "To'pni torting va savatga oting! Toza tushsa 3 ochko, ketma-ket tushsa — olov 🔥",
           "Basket jamoasi", "⛹️", "Birgalikda 60 soniyada {} ochko to'plang!", " ochko", 70, 80),
-    timed("zombi", "3D", "3D Zombi", "🧟", "Yuring, qurol o'zi otadi. 80 soniyada kim ko'p zombini yo'q qiladi?",
-          "Zombi ovchilari", "🔦", "Yelkama-yelka turib {} ochkolik zombini yo'q qiling!", " ochko", 220, 100),
-    timed("plane", "3D", "3D Samolyot", "✈️", "Halqalardan uchib o'ting! Ketma-ket 5 ta — turbo tezlik. To'siqlarga urilmang.",
-          "Qanotdoshlar", "🛩️", "Ikkalangiz halqalardan jami {} ochko yig'ing!", " ochko", 600, 90),
-    timed("snake", "2D", "Ilon jangi", "🐍", "Sharchalarni yeb kattalashing, birovning tanasiga urilmang! Eng uzun ilon yutadi.",
+    timed("zombi", "3D", "3D Zombi", "🧟", "Bir barmoq yuradi, ikkinchisi otadi! 80 soniyada kim ko'p zombini yo'q qiladi?",
+          "Zombi ovchilari", "🔦", "Yelkama-yelka turib {} ochkolik zombini yo'q qiling!", " ochko", 160, 100),
+    timed("plane", "3D", "3D Samolyot", "✈️", "Halqalar turbo yig'adi, uni o'zingiz yoqasiz — ochko ikki barobar. To'siqlarga urilmang.",
+          "Qanotdoshlar", "🛩️", "Ikkalangiz halqalardan jami {} ochko yig'ing!", " ochko", 1000, 90),
+    timed("snake", "2D", "Ilon jangi", "🐍", "Sharchalarni yeb kattalashing, ⚡ bilan tezlashing, birovning tanasiga urilmang! Eng uzun ilon yutadi.",
           "Ilonlar jamoasi", "🐲", "Ikkala ilon birga {} uzunlikka yeting!", "", 220, 95),
     timed("slice", "2D", "Meva kesar", "🍉", "Mevalarni barmoq bilan kesing, bombaga tegmang! 3 tasini birdan kessangiz — kombo.",
           "Mevazor jamoasi", "🥝", "Birgalikda 60 soniyada {} ochkolik meva kesing!", " ochko", 220, 80),
-    timed("hop", "2D", "Osmonga sakra", "🐸", "Qurbaqani taxtadan taxtaga sakrating — kim balandroq chiqadi?",
-          "Bulut jamoasi", "☁️", "Ikkalangiz jami {} metr balandlikka chiqing!", " m", 400, 95),
+    timed("hop", "2D", "Osmonga sakra", "🐸", "Barmoqni tortib qo'yib yuboring — qurbaqa otiladi. Kim balandroq chiqadi?",
+          "Bulut jamoasi", "☁️", "Ikkalangiz jami {} metr balandlikka chiqing!", " m", 500, 95),
 ]
 
 for _g, _d, _f in ((Race, "3D", "race"), (Space, "2D", "space")):

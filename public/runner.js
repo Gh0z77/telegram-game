@@ -1,4 +1,4 @@
-// 🏃 Parkur poyga: avtomatik yuguruvchi. Trassa urug'dan (seed) yasaladi — ikkala o'yinchida bir xil.
+// 🏃 Parkur poyga: yugurish ham, sakrash ham qo'lda. To'xtamay yugursangiz tezlik oshib boradi, yiqilsangiz — o'sha joydan davom etasiz. Trassa urug'dan (seed) yasaladi — ikkala o'yinchida bir xil.
 // Effektlar — pixelfx (MIT, github.com/patch-gg/pixelfx). ctx.bot — kompyuter bilan mashq.
 import { createFrame, clearFrame, createFx, composite } from "./vendor/pixelfx/core/index.js";
 import * as boom from "./vendor/pixelfx/fx/explosions/small-explosion.js";
@@ -9,7 +9,7 @@ import { player } from "./net.js";
 
 const W = 320, H = 180, GY = 150, M = 10, LEN = 90, MAX_TIME = 130, STEP = 1 / 120;
 const PCOL = ["#ff5470", "#4da3ff"];
-const TARGET = 400; // sherik rejimi: jami metr
+const ACC = 430, STOP = 640, TOP = 150, FLOW = 70, BACK = 0.9; // FLOW — to'xtamay yugurilganda qo'shiladigan tezlik, BACK — yiqilgach turish vaqti
 const COYOTE = 0.09, BUFFER = 0.12; // chetdan biroz kech bosilsa ham, yerga tegishidan oldin bosilsa ham sakraydi
 const HEAD = ["..hhh...", "..hhd...", "..hhh...", ".bbbbb..", "b.bbb.b.", "..bbb..."];
 const LEGS = [
@@ -105,9 +105,13 @@ export function mount(el, ctx) {
   hud.className = "hud";
   hud.innerHTML = `<div class="tl"></div><div class="tr"></div><div class="center"></div><div class="bottom"></div>`;
   box.append(hud);
-  wrap.append(box);
+  const pads = document.createElement("div"); // tugmalar o'yin oynasida emas, sahnaning pastki burchaklarida — tor telefonda ham katta turadi
+  pads.className = "hud";
+  pads.innerHTML = `<div class="pad l"><button type="button" data-k="l" aria-label="Orqaga" tabindex="-1">◀</button><button type="button" data-k="r" class="big" aria-label="Oldinga" tabindex="-1">▶</button></div><div class="pad r"><button type="button" data-k="j" class="big" aria-label="Sakrash" tabindex="-1">⤴</button></div>`;
+  wrap.append(box, pads);
   el.append(wrap);
   const [tl, tr, center, bottom] = hud.children;
+  bottom.style.cssText = "bottom:auto;top:12px"; // vaqt tepada: pastda yo'lni to'sib qo'yardi
   const fit = () => {
     const s = Math.min(el.clientWidth / W, el.clientHeight / H);
     box.style.width = `${Math.floor(W * s)}px`;
@@ -127,16 +131,16 @@ export function mount(el, ctx) {
   const float = (x, y, txt, col = "#ffd23f") => texts.push({ x, y, txt, col, t: 0 });
 
   // ── holat ──
-  const p = { x: 40, y: GY, vy: 0, jumps: 0, ground: true, c: 0, dead: false, anim: 0, sq: 0, air: 0, coy: 0, buf: 0 };
+  const p = { x: 40, y: GY, vx: 0, face: 1, flow: 0, far: 40, safe: 40, up: 0, inv: 0, falls: 0, vy: 0, jumps: 0, ground: true, c: 0, dead: false, anim: 0, sq: 0, air: 0, coy: 0, buf: 0 };
   const ghost = player({ steps: [2, 3] });
   const opp = { x: 4, y: GY, ty: GY, tx: 4, c: 0, v: 0, a: 0, dead: false, seen: false };
   const got = []; // men olgan tangalar (id) — sherik rejimida sherikda ham yo'qoladi
   const shared = new Set(); // sherik olganlari (u oldinda bo'lsa, hali yaratilmagan tangalar ham bo'lishi mumkin)
+  const keys = {};
   let held = false, down = false, done = false, over = false, sentTimeout = false, cam = 0, runT = 0, acc = 0;
   let shake = 0, slow = 0, mile = 1;
-  const meters = () => Math.max(0, (p.x - 40) / M);
+  const meters = () => Math.max(0, (p.far - 40) / M);
   const value = () => Math.floor(meters()) + 5 * p.c;
-  const speedAt = (t) => 110 + Math.min(110, t * 1.3); // px/s, sekin-asta tezlashadi
 
   function doJump() {
     if (p.ground || p.coy > 0) {
@@ -154,27 +158,33 @@ export function mount(el, ctx) {
     if (p.dead || ctx.now() < ctx.t0) return;
     if (!doJump()) p.buf = BUFFER; // havoda bosildi — yerga tushgach o'zi sakraydi
   };
-  const keyMap = { Space: "j", ArrowUp: "j", KeyW: "j", ArrowDown: "d", KeyS: "d" };
+  const keyMap = { Space: "j", ArrowUp: "j", KeyW: "j", ArrowDown: "d", KeyS: "d", ArrowLeft: "l", KeyA: "l", ArrowRight: "r", KeyD: "r" };
+  const press = (k, on) => { if (k === "d") down = on; else if (k === "j") { if (on) jump(); held = on; } else keys[k] = on; };
   const onKey = (e) => {
     if (/INPUT|TEXTAREA/.test(e.target?.tagName)) return;
     const k = keyMap[e.code];
     if (!k) return;
     e.preventDefault();
-    const on = e.type === "keydown";
-    if (k === "d") down = on;
-    else { if (on && !e.repeat) jump(); held = on; }
+    if (!e.repeat) press(k, e.type === "keydown");
   };
+  pads.querySelectorAll("button").forEach((b) => {
+    b.onpointerdown = (e) => { e.preventDefault(); e.stopPropagation(); b.classList.add("on"); press(b.dataset.k, true); };
+    b.onpointerup = b.onpointercancel = b.onlostpointercapture = () => { b.classList.remove("on"); press(b.dataset.k, false); };
+    b.oncontextmenu = () => false;
+  });
   addEventListener("keydown", onKey);
   addEventListener("keyup", onKey);
-  box.onpointerdown = (e) => { box.setPointerCapture(e.pointerId); held = true; jump(); };
+  box.onpointerdown = (e) => { try { box.setPointerCapture(e.pointerId); } catch { /* sun'iy hodisa */ } held = true; jump(); };
   box.onpointerup = box.onpointercancel = () => (held = false);
 
   const hit = (ax, ay, aw, ah, bx, by, bw, bh) => ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
   const groundAt = (cx) => ground.some(([a, b]) => cx > a && cx < b);
 
   function die() {
-    if (p.dead) return;
+    if (p.dead || p.inv > 0) return;
     p.dead = true;
+    p.up = BACK;
+    p.falls++;
     fx(boom, { x: p.x + 4, y: Math.min(p.y, GY) + 2, size: 0.25, seed: 9 });
     puff(p.x + 4, Math.min(p.y, GY) - 4, 14, PCOL[me], 80);
     sfx("crash");
@@ -186,9 +196,15 @@ export function mount(el, ctx) {
 
   function step(dt) {
     runT += dt;
-    const speed = speedAt(runT);
-    const py = p.y, was = p.ground;
-    p.x += speed * dt;
+    p.inv = Math.max(0, p.inv - dt);
+    const dir = (keys.r ? 1 : 0) - (keys.l ? 1 : 0), way = Math.sign(p.vx);
+    if (dir) { p.vx += dir * (way && way !== dir ? ACC + STOP : ACC) * (p.ground ? 1 : 0.65) * dt; p.face = dir; }
+    else p.vx -= way * Math.min(Math.abs(p.vx), (p.ground ? STOP : 90) * dt);
+    p.flow = dir > 0 && p.vx > 120 ? Math.min(1, p.flow + dt / 7) : Math.max(0, p.flow - dt * 1.6);
+    p.vx = Math.max(-120, Math.min(TOP + FLOW * p.flow, p.vx));
+    const speed = Math.abs(p.vx), py = p.y, was = p.ground;
+    p.x = Math.max(4, p.x + p.vx * dt);
+    p.far = Math.max(p.far, p.x);
     p.vy += (down ? 2600 : 900) * dt;
     if (!held && p.vy < -120) p.vy = -120; // tugma qo'yib yuborilsa, sakrash pastroq bo'ladi
     p.y += p.vy * dt;
@@ -198,11 +214,16 @@ export function mount(el, ctx) {
     if (p.y >= GY && py <= GY + 0.5 && groundAt(cx)) land(GY);
     // platformalar: faqat ustidan qo'nadi
     for (const q of plats) if (p.vy >= 0 && py <= q.y + 0.5 && p.y >= q.y && cx > q.x && cx < q.x + q.w) land(q.y);
-    // bloklar: ustiga qo'nadi, yonidan ursa — halok
+    // bloklar: ustiga qo'nadi, yonidan ursa — to'xtab qoladi
     for (const b of blocks) {
       if (!hit(p.x + 1, p.y - 10, 6, 10, b.x, b.y, b.w, b.h)) continue;
       if ((py <= b.y + 0.5 || py - b.y < 5) && p.vy >= 0) land(b.y); // chetiga ilinsa ham chiqib oladi
-      else die();
+      else if (py - 10 < b.y + b.h) {
+        if (speed > 60) { sfx("land", { vol: 0.6 }); puff(p.vx > 0 ? b.x : b.x + b.w, p.y - 6, 4); shake = Math.max(shake, 0.12); }
+        p.x = p.x + 4 < b.x + b.w / 2 ? b.x - 7 : b.x + b.w - 1;
+        p.vx = 0;
+        p.flow = 0;
+      }
     }
     for (const s of spikes) if (hit(p.x + 2, p.y - 8, 4, 8, s.x + 2, GY - 6, s.w - 4, 6)) die();
     for (const [k, c] of coins.entries()) if (!c.got && !shared.has(k) && Math.abs(c.x - cx) < 7 && Math.abs(c.y - (p.y - 6)) < 9) {
@@ -213,8 +234,9 @@ export function mount(el, ctx) {
       float(c.x, c.y - 4, "+5");
       sfx("coin");
     }
-    if (p.y > H + 20) die();
+    if (p.y > H + 20) { p.inv = 0; die(); }
     if (p.dead) return;
+    if (p.ground && p.y === GY && [-14, 0, 14].every((k) => groundAt(cx + k)) && !spikes.some((s) => s.x < cx + 16 && s.x + s.w > cx - 16)) p.safe = p.x; // yiqilsa — shu yerdan
     // yerga tushish: ovoz, chang, "yassilanish"
     if (p.ground && !was && p.air > 0.12) {
       sfx("land", { vol: Math.min(1, p.air * 1.5) });
@@ -233,12 +255,15 @@ export function mount(el, ctx) {
   function land(y) { p.y = y; p.vy = 0; p.jumps = 0; p.ground = true; }
 
   // ── robot (kompyuter bilan mashq): oldidagi to'siqni ko'rib sakraydi, taqdiri oldindan belgilangan ──
-  const bot = ctx.bot ? { x: 40, y: GY, vy: 0, ground: true, c: 0, dead: false, anim: 0, runT: 0, end: 130 + Math.random() * 230, sent: false } : null;
+  const bot = ctx.bot ? { x: 40, y: GY, vy: 0, ground: true, c: 0, dead: false, anim: 0, runT: 0, vx: 0, trip: 6 + Math.random() * 6, sent: false } : null;
   const botGot = new Set();
   function botStep(dt) {
     const b = bot;
     b.runT += dt;
-    const speed = speedAt(b.runT), cx = b.x + 4, py = b.y;
+    if (b.dead) { if ((b.up -= dt) <= 0) { b.dead = false; b.vx = 0; } return; } // robot ham vaqti-vaqti bilan qoqiladi
+    if (b.ground && (b.trip -= dt) <= 0) { b.trip = 6 + Math.random() * 8; b.dead = true; b.up = 1.5; return; }
+    b.vx = Math.min(158, b.vx + 260 * dt);
+    const speed = b.vx, cx = b.x + 4, py = b.y;
     b.x += speed * dt;
     // ~0.25 s oldinda jarlik, tikan yoki blok bo'lsa — sakraydi
     const look = cx + speed * 0.22;
@@ -247,7 +272,7 @@ export function mount(el, ctx) {
     b.vy += 900 * dt;
     b.y += b.vy * dt;
     b.ground = false;
-    // robot to'siqqa urilmaydi (faqat ustiga qo'nadi) — u belgilangan masofada "yiqiladi"
+    // robot to'siqqa urilmaydi, faqat ustiga qo'nadi
     const tops = [];
     if (groundAt(cx)) tops.push(GY);
     for (const q of plats) if (cx > q.x && cx < q.x + q.w) tops.push(q.y);
@@ -259,10 +284,7 @@ export function mount(el, ctx) {
       if (ctx.coop) shared.add(k);
     }
     b.anim += dt * speed * 0.06;
-    if ((b.x - 40) / M >= b.end || b.y > H + 20) {
-      b.dead = true;
-      if (watching) { fx(boom, { x: cx, y: Math.min(b.y, GY) + 2, size: 0.25, seed: 4 }); sfx("crash", { vol: 0.6 }); }
-    }
+    if (b.y > H + 20) { b.y = GY; b.vy = 0; b.dead = true; b.up = 1; }
   }
   const botValue = () => Math.floor(Math.max(0, (bot.x - 40) / M)) + 5 * bot.c;
 
@@ -300,7 +322,7 @@ export function mount(el, ctx) {
     layer(near, 0.6, mixHex("#2c3466", "#2a2148", k));
     const sx = (x) => Math.round(x - view);
     // tezlik chiziqlari
-    const speed = speedAt(runT);
+    const speed = p.vx;
     if (!p.dead && t > 0 && speed > 160) {
       g.fillStyle = "#ffffff";
       g.globalAlpha = Math.min(0.35, (speed - 160) / 150);
@@ -346,7 +368,13 @@ export function mount(el, ctx) {
     if (!p.dead) {
       // squash & stretch: sakraganda cho'ziladi, qo'nganda yassilanadi
       const s = Math.max(-1, Math.min(1, p.sq)), hh = 10 * (1 + s * 0.25), ww = 8 * (1 - s * 0.2);
-      g.drawImage(frames[me][p.ground ? Math.floor(p.anim) % 4 : 4], sx(p.x) + 4 - ww / 2, Math.round(p.y) - hh, ww, hh);
+      if (!(p.inv > 0 && Math.floor(p.inv * 14) % 2)) {
+        g.save();
+        g.translate(sx(p.x) + 4, 0);
+        g.scale(p.face, 1);
+        g.drawImage(frames[me][p.ground ? (Math.abs(p.vx) < 8 ? 2 : Math.floor(p.anim) % 4) : 4], -ww / 2, Math.round(p.y) - hh, ww, hh);
+        g.restore();
+      }
     }
     // chang va suzuvchi yozuvlar
     for (const d of dust) {
@@ -391,33 +419,38 @@ export function mount(el, ctx) {
       if (fxs[i].meta === boom.meta && fxs[i].t > 1.2) fxs[i].stop();
       if (fxs[i].done()) fxs.splice(i, 1);
     }
+    if (p.dead && !done && (p.up -= real) <= 0) { // oxirgi xavfsiz joydan davom etadi
+      Object.assign(p, { dead: false, x: p.safe, y: GY, vx: 0, vy: 0, flow: 0, inv: 1.2, ground: true, jumps: 0, sq: 1 });
+      sfx("whoosh", { vol: 0.4 });
+    }
     if (t >= 0 && !p.dead && !done && !over) {
       acc += dt;
       while (acc >= STEP) { step(STEP); acc -= STEP; }
     }
     if (bot) {
-      if (t >= 0 && !bot.dead && !over && t < LEN) {
+      if (t >= 0 && !over && t < LEN) {
         bot.acc = (bot.acc || 0) + real;
-        while (bot.acc >= STEP) { botStep(STEP); bot.acc -= STEP; if (bot.dead) break; }
+        while (bot.acc >= STEP) { botStep(STEP); bot.acc -= STEP; }
       }
       Object.assign(opp, { tx: (bot.x - 40) / M, ty: bot.y, c: bot.c, v: botValue(), a: bot.ground ? Math.floor(bot.anim) % 4 : 4, dead: bot.dead, seen: true });
-      if (!bot.sent && (bot.dead || t >= LEN)) { bot.sent = true; ctx.finishBot?.(botValue()); }
+      if (!bot.sent && t >= LEN) { bot.sent = true; ctx.finishBot?.(botValue()); }
     }
     const gp = bot ? [opp.tx, opp.ty, opp.a, opp.dead] : ghost.at(ctx.now(), real);
     if (gp) Object.assign(opp, { x: gp[0], tx: gp[0], y: gp[1], a: gp[2], dead: !!gp[3], seen: true });
-    // yiqilgach — kamera raqib/sherikka o'tadi, trassa uning ostida davom etadi
+    // vaqt tugagach — kamera raqib/sherikka o'tadi, trassa uning ostida davom etadi
     watching = done && !over && opp.seen && slow <= 0;
     const fx0 = watching ? opp.x * M + 40 : p.x;
     generate(Math.max(p.x, fx0) + W * 2);
-    cam += (fx0 - 80 - cam) * Math.min(1, real * (watching ? 4 : 10));
-    if (!done && (p.dead || t >= LEN)) { done = true; ctx.finish(value()); }
+    cam += (fx0 - (watching ? 80 : 104 - p.vx * 0.16) - cam) * Math.min(1, real * (watching ? 4 : 7));
+    if (!done && t >= LEN) { done = true; ctx.finish(value()); }
     if (done && !over && !sentTimeout && !ctx.bot && ctx.now() > ctx.t0 + MAX_TIME) { sentTimeout = true; ctx.timeout(); }
     draw(Math.max(0, t), dt);
 
     tl.textContent = `🏃 ${Math.floor(meters())} m · 🪙 ${p.c}`;
-    tr.textContent = ctx.coop ? `Jami: ${value() + opp.v} / ${TARGET} m` : `${ctx.bot ? "Robot" : "Raqib"}: ${Math.floor(opp.tx)} m${opp.dead ? " 💀" : ""}`;
-    bottom.textContent = watching && !opp.dead ? `👀 ${ctx.coop ? "Sherigingizni" : "Raqibni"} kuzatyapsiz · Siz: ${value()} · Natijani kutamiz...` : t >= 0 && t < 4 ? "Sakrash: bosing yoki Space · 2 marta ham bo'ladi" : `⏱ ${Math.max(0, Math.ceil(LEN - Math.max(0, t)))}s`;
-    const count = over ? "" : t < -3 ? "Tayyorlaning..." : t < 0 ? String(Math.ceil(-t)) : t < 1 ? "GO!" : done && !(watching && !opp.dead) ? `${p.dead ? "💥 Yiqildingiz" : "⏱ Vaqt tugadi"} — ${value()}\nNatijani kutamiz...` : "";
+    tr.textContent = ctx.coop ? `Jami: ${value() + opp.v} / ${ctx.target} m` : `${ctx.bot ? "Robot" : "Raqib"}: ${Math.floor(opp.tx)} m${opp.dead ? " 💫" : ""}`;
+    bottom.style.top = watching || t < 4 ? "54px" : "12px"; // uzun yozuv ochkolar ostiga tushadi
+    bottom.textContent = watching && !opp.dead ? `👀 ${ctx.coop ? "Sherigingizni" : "Raqibni"} kuzatyapsiz · Siz: ${value()} · Natijani kutamiz...` : t >= 0 && t < 4 ? "▶ bosib turing — yuguradi · ⤴ — sakraydi (2 marta ham)" : `⏱ ${Math.max(0, Math.ceil(LEN - Math.max(0, t)))}s`;
+    const count = over ? "" : t < -3 ? "Tayyorlaning..." : t < 0 ? String(Math.ceil(-t)) : t < 1 ? "GO!" : done && !(watching && !opp.dead) ? `⏱ Vaqt tugadi — ${value()}\nNatijani kutamiz...` : "";
     if (count !== lastCount) {
       if (/^[123]$/.test(count)) sfx("beep");
       if (count === "GO!") sfx("go");
@@ -434,7 +467,7 @@ export function mount(el, ctx) {
     // v — natija, a — animatsiya kadri, g — oxirgi olingan tangalar (sherik rejimi uchun)
     get pose() { return [+meters().toFixed(2), +p.y.toFixed(1), p.ground ? Math.floor(p.anim) % 4 : 4, p.dead ? 1 : 0]; },
     get rt() { return { v: value(), g: ctx.coop ? got.slice(-30) : [] }; },
-    get debug() { return { p, ground, spikes, blocks }; },
+    get debug() { return { p, bot, ground, spikes, blocks }; },
     update(s) {
       over = s.over;
       if (ctx.bot) return; // mashqda raqib — mahalliy robot

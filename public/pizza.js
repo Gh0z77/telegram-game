@@ -5,8 +5,8 @@ import { sfx, tune } from "./sfx.js";
 import { THREE, kitchen, Pie, CAKE, OVEN, CUT, HALL, FIRE } from "./pizza-3d.js";
 import { person, fuse, put, mat } from "./pizza-people.js";
 import * as P from "./pizza-sim.js";
-import { wallet, lobby, report, fmt } from "./pizza-shop.js";
-export { wallet };
+import { bankOf, lobby, report, fmt } from "./shop.js";
+export const wallet = (api) => bankOf(P.BIZ, api);
 
 const LEN = 150, SPLIT = 0.29, SCALE = 1.7; // SCALE — pishish chizig'i oxiri
 const BAKE_ICON = { light: "🌤️", mid: "🔥", crisp: "🌋" };
@@ -24,7 +24,8 @@ export const mount = (el, ctx) => run(el, ctx, { dim: 3, hud: false, len: ctx.ca
   ui.innerHTML = `<div class="pz-hud"><b></b><span></span><b></b></div><div class="pz-says"></div><div class="pz-rail"></div><p class="pz-tip" role="status"></p><div class="pz-marks"></div><div class="pz-ovens"></div><div class="pz-bar"></div><div class="pz-end" hidden></div><i class="pz-hand">👆</i>`;
   K.box.append(ui);
   const [hud, says, rail, tipEl, marks, chips, bar, end, hand] = ui.children, setHtml = (n, h) => { if (n.sig !== h) { n.sig = h; n.innerHTML = h; return true; } };
-  ui.addEventListener("pointerdown", (e) => { if (e.target.closest("button, .pz-panel, .pz-end")) e.stopPropagation(); }); // tugma bosilganda o'yin maydoni barmoqni "ushlab" olmasin
+  let grab = null; // kurak dastasi ushlandi: "bake" yoki "serve" — barmoq bilan surib yuboriladi
+  ui.addEventListener("pointerdown", (e) => { const g = e.target.closest("[data-grab]"); if (g && !g.disabled) grab = g.dataset.grab; else if (e.target.closest("button, .pz-panel, .pz-end")) e.stopPropagation(); }); // tugma bosilganda o'yin maydoni barmoqni "ushlab" olmasin
   ui.addEventListener("click", (e) => { const b = e.target.closest("[data-a]"); if (b && !b.disabled) { touched = clock; acts[b.dataset.a]?.(+b.dataset.i, b); } });
   let tipT = 0;
   const tip = (text, hold = 2.6) => { tipEl.textContent = text; tipEl.classList.toggle("on", !!text); tipT = hold; };
@@ -112,7 +113,24 @@ export const mount = (el, ctx) => run(el, ctx, { dim: 3, hud: false, len: ctx.ca
   // ───────────── pechga qo'yish, chiqarish ─────────────
   const peel = kit.tools.peel.g;
   const place = (pie, x, y, z) => { pie.root.position.set(x, y, z); peel.position.set(x, y - 0.04, z); };
-  async function bake() {
+  /** Pitsani qo'l bilan surish: pechga (bake), pechdan (out), mijozga (serve). press.k — qancha surildi (0..1). */
+  function slide(kind, p, i = 0) {
+    const pie = { bake: cur, serve: board, out: oven[i] }[kind];
+    if (!pie || pie.busy || busy || (kind === "bake" && !pie.ready)) return;
+    if (kind === "bake" && !oven.includes(null)) return tip("Pech band — avval undagi pitsani chiqaring 🍕");
+    if (kind === "out" && board) return tip("Avval taxtadagi pitsani bering");
+    if (kind === "bake") { kit.clearPieces(pie); kit.setCrust(null); tool = null; }
+    if (kind !== "serve") peel.visible = true;
+    press = { mode: "slide", kind, i, pie, y0: p.py, k: 0, at: pie.root.position.clone() };
+    sfx("whoosh", { vol: 0.25 });
+  }
+  const slid = (q, k) => { const way = q.kind === "out" ? 3.4 : -1.7, y = q.at.y + 0.3 * Math.min(1, k * 3); q.pie.root.position.set(q.at.x, y, q.at.z + way * k); if (q.kind !== "serve") peel.position.copy(q.pie.root.position).y -= 0.04; };
+  function slideBack(q) { // yetarlicha surilmadi — joyiga qaytadi
+    if (q.k < 0.06) tip(q.kind === "out" ? "Pitsani pastga torting ⬇" : "Bosib turib, tepaga suring ⬆", 3);
+    q.pie.busy = true;
+    tween(0.16, (k) => slid(q, q.k * (1 - k))).then(() => { q.pie.root.position.copy(q.at); q.pie.busy = false; peel.visible = false; if (q.pie === cur) kit.setCrust(cur); });
+  }
+  async function bake(byHand) {
     const i = oven.indexOf(null), pie = cur;
     if (!pie?.ready || pie.busy) return;
     if (i < 0) return tip("Pech band — avval pitsani chiqaring");
@@ -121,10 +139,10 @@ export const mount = (el, ctx) => run(el, ctx, { dim: 3, hud: false, len: ctx.ca
     kit.clearPieces(pie); kit.setCrust(null);
     peel.visible = true;
     sfx("whoosh", { vol: 0.35 });
-    await tween(0.2, (k) => { place(pie, 0, 0.05 + k * 0.25, 0); peel.position.z = (1 - k) * 5; });
+    if (byHand !== true) await tween(0.2, (k) => { place(pie, 0, 0.05 + k * 0.25, 0); peel.position.z = (1 - k) * 5; });
     kit.view = "oven";
-    const s = kit.slotAt(i);
-    await tween(0.55, (k) => { const e = ease(k); place(pie, s.x * e, 0.3 + Math.sin(k * Math.PI) * 0.7, (s.z + 3.6) * e); });
+    const s = kit.slotAt(i), z0 = pie.root.position.z;
+    await tween(0.5, (k) => { const e = ease(k); place(pie, s.x * e, 0.3 + Math.sin(k * Math.PI) * 0.7, z0 + (s.z + 3.6 - z0) * e); });
     await tween(0.32, (k) => place(pie, s.x, 0.3 - 0.25 * k, s.z + 3.6 * (1 - ease(k))));
     sfx("sizzle"); pie.busy = false;
     await tween(0.25, (k) => (peel.position.z = s.z + k * 6));
@@ -132,16 +150,18 @@ export const mount = (el, ctx) => run(el, ctx, { dim: 3, hud: false, len: ctx.ca
     // keyingi mijoz kutayotgan bo'lsa — stolga qaytamiz (birinchi marta pechda qolib, aylantirishni ko'rsatamiz)
     if (!hints && waiting().length && kit.view === "oven") await tween(0.5), !press && kit.view === "oven" && acts.make();
   }
-  async function takeOut(i) {
+  async function takeOut(i, byHand) {
     const pie = oven[i];
     if (!pie || pie.busy || busy) return;
     if (board) return tip("Avval taxtadagi pitsani bering");
     busy++; pie.busy = true; board = pie; press = null;
     peel.visible = true;
     const s = kit.slotAt(i);
-    sfx("whoosh", { vol: 0.35 });
-    await tween(0.25, (k) => peel.position.set(s.x, 0.02, s.z + 5 * (1 - k)));
-    await tween(0.35, (k) => place(pie, s.x, 0.05 + k * 0.3, s.z + 3.6 * ease(k)));
+    if (!byHand) {
+      sfx("whoosh", { vol: 0.35 });
+      await tween(0.25, (k) => peel.position.set(s.x, 0.02, s.z + 5 * (1 - k)));
+      await tween(0.35, (k) => place(pie, s.x, 0.05 + k * 0.3, s.z + 3.6 * ease(k)));
+    }
     oven[i] = null; kit.view = "cut";
     await tween(0.6, (k) => { const e = ease(k); place(pie, s.x + (CUT - s.x) * e, 0.35 + Math.sin(k * Math.PI) * 0.8, (s.z + 3.6) * (1 - e)); });
     await tween(0.18, (k) => place(pie, CUT, 0.35 - 0.19 * k, 0));
@@ -170,8 +190,9 @@ export const mount = (el, ctx) => run(el, ctx, { dim: 3, hud: false, len: ctx.ca
     show = { g, pie, j, pay };
     fast = false;
     sfx("bell"); tween(0.5, (k) => (kit.bell.scale.y = 1 - Math.sin(k * 18) * 0.25 * (1 - k)));
-    await tween(0.22, (k) => pie.part(0.05 * k));
-    await tween(0.3, (k) => { pie.root.position.z = -5 * k * k; });
+    const z0 = pie.root.position.z;
+    await tween(z0 ? 0.08 : 0.22, (k) => pie.part(0.05 * k));
+    await tween(0.3, (k) => { pie.root.position.z = z0 - (5 + z0) * k * k; });
     // zalda
     board = null;
     kit.hall.add(pie.root); pie.root.scale.setScalar(0.6); pie.body.rotation.y = 0;
@@ -272,8 +293,11 @@ export const mount = (el, ctx) => run(el, ctx, { dim: 3, hud: false, len: ctx.ca
 
   function down(p) {
     touched = clock;
+    const g0 = grab;
+    grab = null;
     if (show) return void (fast = true);
     if (!live()) return;
+    if (g0) return slide(g0, p);
     if (p.py < kit.top) { const x = p.px / kit.w; let b = -1, d = 0.2; guests.forEach((g, i) => { if (!g) return; const q = Math.abs(kit.screen(g.man.x, 1, HALL - 1.9, true)[0] / kit.w - x); if (q < d) { d = q; b = i; } }); if (b >= 0) { acts.guest(b); guests[b]?.man.hop(); } return; }
     const [x, z] = kit.at(p.px, p.py - lift(p));
     if (kit.view === "make") {
@@ -283,7 +307,7 @@ export const mount = (el, ctx) => run(el, ctx, { dim: 3, hud: false, len: ctx.ca
       if (!cur.ready) press = { mode: "dough", x, z, px: p.px, py: p.py, trail: [[clock, p.px, p.py]], run: 0 };
       else if (!tool) { const m = nextUp(); if (m && m !== "bake") { const q = kit.bins.find((v) => v.k === m); if (q) q.bump = 1.5; tip("👇 Pastdagi idishni tanlang"); } }
       else start(x, z);
-    } else if (kit.view === "oven") { const i = slotNear(p); if (i >= 0) press = { mode: "turn", i, px: p.px }; }
+    } else if (kit.view === "oven") { const i = slotNear(p); if (i >= 0) press = { mode: "turn", i, px: p.px, x0: p.px, y0: p.py }; }
     else if (board && !board.busy) press = { mode: "cut", x, z, len: 0 };
   }
   function start(x, z) {
@@ -295,6 +319,13 @@ export const mount = (el, ctx) => run(el, ctx, { dim: 3, hud: false, len: ctx.ca
     if (!press || show) return;
     touched = clock;
     const [x, z] = kit.at(p.px, p.py - lift(p));
+    if (press.mode === "slide") { // barmoq qancha yursa, pitsa ham shuncha yuradi
+      const q = press;
+      q.k = clamp((q.kind === "out" ? p.py - q.y0 : q.y0 - p.py) / (kit.h * 0.17), 0, 1);
+      slid(q, q.k);
+      if (q.k >= 1) { press = null; navigator.vibrate?.(12); q.kind === "bake" ? bake(true) : q.kind === "serve" ? serve() : takeOut(q.i, true); }
+      return;
+    }
     if (press.mode === "carry") { if (tool && cur?.ready && Math.hypot(x, z) < cur.r) start(x, z); return; } // idishdan to'g'ri pitsaga sudrash ham mumkin
     if (press.mode === "dough") {
       const dx = x - press.x, dz = z - press.z, L = Math.hypot(dx, dz);
@@ -306,7 +337,8 @@ export const mount = (el, ctx) => run(el, ctx, { dim: 3, hud: false, len: ctx.ca
     } else if (press.mode === "top") {
       press.run += Math.hypot(x - press.x, z - press.z);
       if (press.run > 0.5) { press.run = 0; scatter(x, z); }
-    } else if (press.mode === "turn") { const pie = oven[press.i]; if (pie) { pie.rot -= ((p.px - press.px) / kit.w) * (gear.slots > 1 ? 7 : 5); press.px = p.px; } }
+    } else if (press.mode === "turn" && p.py - press.y0 > 18 && p.py - press.y0 > Math.abs(p.px - press.x0) * 1.3) { const i = press.i; press = null; slide("out", p, i); return; } // pastga tortsa — pechdan chiqadi
+    else if (press.mode === "turn") { const pie = oven[press.i]; if (pie) { pie.rot -= ((p.px - press.px) / kit.w) * (gear.slots > 1 ? 7 : 5); press.px = p.px; } }
     else if (press.mode === "cut") cutTo(x, z);
     if (press) { press.x = x; press.z = z; }
   }
@@ -316,6 +348,7 @@ export const mount = (el, ctx) => run(el, ctx, { dim: 3, hud: false, len: ctx.ca
       if (v > 900 && a[2] - p.py > 50 && cur.r > 0.95) toss(cur);
     }
     if (press?.mode === "cut" && press.cut) finishCut();
+    if (press?.mode === "slide") slideBack(press);
     press = null;
   }
 
@@ -328,7 +361,7 @@ export const mount = (el, ctx) => run(el, ctx, { dim: 3, hud: false, len: ctx.ca
     let dx = x - ox, dz = z - oz, L = Math.hypot(dx, dz);
     kit.hold("wheel", x, z, { ang: L > 0.1 ? turn("wheel", dx, dz) : undefined, down: Math.hypot(x, z) < pie.r + 0.2 });
     if (L < 0.35 || press.done) return;
-    if (pie.cuts.length >= 4 && !press.cut) { press.done = true; return tip("Yetarli kesildi — 🛎️ bosing"); }
+    if (pie.cuts.length >= 4 && !press.cut) { press.done = true; return tip("Yetarli kesildi — mijozga suring ⬆"); }
     const [ax, az] = local(pie, ox, oz), [bx, bz] = local(pie, x, z);
     dx = bx - ax; dz = bz - az; L = Math.hypot(dx, dz);
     let a = Math.atan2(dz, dx), d = (ax * dz - az * dx) / L;
@@ -375,8 +408,8 @@ export const mount = (el, ctx) => run(el, ctx, { dim: 3, hud: false, len: ctx.ca
     return k === "bake" && !oven.includes(null) ? "full" : k;
   }
   const TIPS = {
-    dough: "Xamirni o'qlov bilan markazdan chetga yoying. Tepaga siltasangiz — havoga otiladi!", cheese: "Pishloqni ustiga bir tekis seping 🧀", bake: "Hammasi joyida! 🔥 Pechga qo'ying", full: "Pech band — avval undagi pitsani chiqaring 🍕",
-    oven: "Olov orqada: pitsani surib aylantiring, bir tekis pishsin", cut: "Bir chetidan ikkinchisigacha kesing ✂️", bell: "Qo'ng'iroqni bosib, mijozga bering 🛎️",
+    dough: "Xamirni o'qlov bilan markazdan chetga yoying. Tepaga siltasangiz — havoga otiladi!", cheese: "Pishloqni silkitib, bir tekis seping 🧀", bake: "Hammasi joyida! Pastdagi kurakni bosib, tepaga — pechga suring 🔥", full: "Pech band — avval undagi pitsani chiqaring 🍕",
+    oven: "Pitsani yonga surib aylantiring, pishgach — pastga torting ⬇", cut: "Bir chetidan ikkinchisigacha kesing ✂️", bell: "Bosib turib tepaga suring — mijozga uzating ⬆",
   };
   /** Shu stansiyadagi (x, z) nuqta ekranda qayerda. */
   const spot = (x, z) => kit.screen({ make: 0, oven: OVEN, cut: CUT }[kit.view] + x, CAKE, z);
@@ -392,7 +425,8 @@ export const mount = (el, ctx) => run(el, ctx, { dim: 3, hud: false, len: ctx.ca
       else if (P.SAUCES[k]) { const c = (t % 3.2) / 3.2, r = 0.1 + c * 1.05; q = w(Math.cos(c * 19) * r, Math.sin(c * 19) * r); }
       else if (k === "cheese") q = w(Math.cos(t * 2.6) * 0.75, Math.sin(t * 2.6) * 0.75);
       else if (P.TOPS[k]) { const i = Math.floor(t / 0.7); q = w(Math.cos(i * 2.4) * 0.8, Math.sin(i * 2.4) * 0.8 - 0.12 * Math.sin(((t / 0.7) % 1) * Math.PI)); }
-      else if (k === "oven") { const i = oven.findIndex((p) => p && !p.busy), s = kit.slotAt(i); if (oven[i].done < 0.7) q = kit.screen(s.x + Math.sin(t * 2.2) * 1.1, 0.2, s.z + 1.2); }
+      else if (k === "oven") { const i = oven.findIndex((p) => p && !p.busy), s = kit.slotAt(i); q = oven[i].done < P.BAKES[oven[i].guest?.o.bake || "mid"].at - 0.08 ? kit.screen(s.x + Math.sin(t * 2.2) * 1.1, 0.2, s.z + 1.2) : kit.screen(s.x, 0.2, s.z + ease((t / 1.1) % 1) * 3); }
+      else if (k === "bake" || k === "bell") { const b = bar.querySelector("[data-grab]"); if (b) q = [b.offsetLeft + bar.offsetLeft + b.offsetWidth / 2, bar.offsetTop + b.offsetTop + 20 - ease((t / 1.1) % 1) * kit.h * 0.18]; }
       else if (k === "cut" && pie) { const a = guide(pie)[0] ?? 0, r = -1.7 + ease((t / 1.3) % 1) * 3.4, b = a + (pie.rot || 0); q = w(Math.cos(b) * r, Math.sin(b) * r); }
     }
     hand.style.opacity = q ? 1 : 0;
@@ -404,6 +438,7 @@ export const mount = (el, ctx) => run(el, ctx, { dim: 3, hud: false, len: ctx.ca
     for (const n in kit.tools) kit.tools[n].on = 0;
     if (!live() || show) return;
     if (press?.mode === "dough") { const q = kit.tools.pin; q.on = 1; q.down = Math.hypot(press.x, press.z) < 2.3; q.tx = press.x; q.tz = press.z; q.spin = 0; }
+    if (press?.mode === "slide") return;
     if (kit.view === "cut" && press?.mode === "cut") { const q = kit.tools.wheel; q.on = 1; q.tx = press.x; q.tz = press.z; q.down = Math.hypot(press.x, press.z) < 1.8; }
     if (!cur || cur.busy) return;
     if (!cur.ready) { if (dirtyShape) { cur.dough.relax(dt); cur.shape(); dirtyShape = press ? 1 : 0; if (cur.r > 1.42 && Math.min(...cur.dough.r) > 1.24) ready(cur); } return; }
@@ -415,7 +450,10 @@ export const mount = (el, ctx) => run(el, ctx, { dim: 3, hud: false, len: ctx.ca
       lad.load -= q; press.lx = x; press.lz = z;
       kit.hold("ladle", x, z, { down: on });
     } else if (press?.mode === "cheese") {
-      const n = dt * 64 * gear.shake + (press.rest || 0), whole = Math.floor(n);
+      const v = Math.hypot(press.x - press.lx, press.z - press.lz) / Math.max(dt, 0.004); // pishloq qo'l silkitilganda to'kiladi, shunchaki ushlab turilsa — deyarli yo'q
+      press.v = (press.v || 0) + (v - (press.v || 0)) * Math.min(1, dt * 9);
+      press.lx = press.x; press.lz = press.z;
+      const n = dt * 64 * gear.shake * clamp(press.v / 3.4, 0.08, 1.25) + (press.rest || 0), whole = Math.floor(n);
       press.rest = n - whole;
       for (let i = 0; i < whole; i++) { const a = Math.random() * 6.283, r = 0.34 * Math.sqrt(Math.random()); cur.shred(press.x + Math.cos(a) * r, press.z + Math.sin(a) * r); }
       if (whole) sfx("sprinkle");
@@ -469,9 +507,9 @@ export const mount = (el, ctx) => run(el, ctx, { dim: 3, hud: false, len: ctx.ca
     [...chips.children].forEach((c) => { const p = oven[c.dataset.i], at = P.BAKES[p?.guest?.o.bake || "mid"].at, d = p ? p.done / at : 0; c.style.setProperty("--k", Math.min(1, d).toFixed(3)); c.className = d > 1.22 ? "burn" : d > 0.9 ? "rdy" : ""; });
     let html = "";
     if (live() && !show && kit.want < 0.9) {
-      if (kit.view === "make") html = cur ? `<button data-a="trash" class="sq" aria-label="Tashlash">🗑️</button><button data-a="undo" class="sq" aria-label="Oxirgi bo'lakni olish" ${cur.pieces.length ? "" : "disabled"}>↩</button><button data-a="${oven.includes(null) ? "bake" : "oven"}" class="big${nx === "bake" ? " go" : ""}" ${cur.ready && cur.cs > 0.05 ? "" : "disabled"}>${oven.includes(null) ? "🔥 Pechga" : "🍕 Pechni ochish"}</button>` : `<p>${guests.some(Boolean) ? "Mijoz kelyapti..." : own ? "Eshik ochiq — mijoz kutilmoqda" : ""}</p>`;
-      if (kit.view === "oven") html = `<button data-a="make" class="sq wide">⬅ Stol</button>${inside.map((p) => { const at = P.BAKES[p.guest?.o.bake || "mid"].at; return `<div class="pz-g" data-i="${oven.indexOf(p)}"><div class="pz-track"><s style="left:${((at - 0.13) / SCALE) * 100}%;width:${(0.26 / SCALE) * 100}%"></s><u></u><b></b></div><button data-a="out" data-i="${oven.indexOf(p)}">Chiqarish</button></div>`; }).join("") || `<p>${busy ? "" : "Pech bo'sh"}</p>`}`;
-      if (kit.view === "cut" && board) { const n = (board.guest?.o.slices || 6) / 2; html = `<button data-a="trash" class="sq" aria-label="Tashlash">🗑️</button><p>✂️ ${Math.min(9, board.cuts.length - (press?.cut && !press.done ? 1 : 0))} / ${n}</p><button data-a="bell" class="big${board.cuts.length >= n ? " go" : ""}">🛎️ Berish</button>`; }
+      if (kit.view === "make") html = cur ? `<button data-a="trash" class="sq" aria-label="Tashlash">🗑️</button><button data-a="undo" class="sq" aria-label="Oxirgi bo'lakni olish" ${cur.pieces.length ? "" : "disabled"}>↩</button><button ${oven.includes(null) ? 'data-grab="bake"' : 'data-a="oven"'} class="big${nx === "bake" ? " go" : ""}" ${cur.ready && cur.cs > 0.05 ? "" : "disabled"}>${oven.includes(null) ? "⬆ Pechga suring 🔥" : "🍕 Pechni ochish"}</button>` : `<p>${guests.some(Boolean) ? "Mijoz kelyapti..." : own ? "Eshik ochiq — mijoz kutilmoqda" : ""}</p>`;
+      if (kit.view === "oven") html = `<button data-a="make" class="sq wide">⬅ Stol</button>${inside.map((p) => { const at = P.BAKES[p.guest?.o.bake || "mid"].at; return `<div class="pz-g" data-i="${oven.indexOf(p)}"><div class="pz-track"><s style="left:${((at - 0.13) / SCALE) * 100}%;width:${(0.26 / SCALE) * 100}%"></s><u></u><b></b></div><em>⬇ torting</em></div>`; }).join("") || `<p>${busy ? "" : "Pech bo'sh"}</p>`}`;
+      if (kit.view === "cut" && board) { const n = (board.guest?.o.slices || 6) / 2; html = `<button data-a="trash" class="sq" aria-label="Tashlash">🗑️</button><p>✂️ ${Math.min(9, board.cuts.length - (press?.cut && !press.done ? 1 : 0))} / ${n}</p><button data-grab="serve" class="big${board.cuts.length >= n ? " go" : ""}">⬆ Mijozga suring 🛎️</button>`; }
     }
     setHtml(bar, html);
     bar.hidden = !html;
@@ -513,7 +551,7 @@ export const mount = (el, ctx) => run(el, ctx, { dim: 3, hud: false, len: ctx.ca
   })();
 
   // ───────────── "Mening pitseriyam" kuni ─────────────
-  const opts = { store: bank, sign, icons, changed: false, start: openDay, reload: () => ctx.reload?.() };
+  const opts = { G: P.BIZ, store: bank, icons, changed: false, start: openDay, reload: () => ctx.reload?.() };
   function openDay() {
     Object.assign(day, { on: true, plan: P.dayPlan(bank.d), i: 0, next: 0.4, income: 0, tips: 0, served: 0, lost: 0, stars: 0 });
     kit.want = SPLIT; kit.focus = null; kit.view = "make"; combo = 0; touched = clock;

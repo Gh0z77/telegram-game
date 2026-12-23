@@ -1,7 +1,8 @@
 // Jonli o'yinlarning umumiy qismi: sanoq, HUD, boshqaruv, vaqt, raqibni ko'rsatish, robot va natija.
 // O'yin moduli faqat o'z qoidasi va rasmini yozadi:
-//   run(el, ctx, { len, icon, hint, unit?, box?, stick?, angles?, steps?, hud? }, (K) => o'yin)   hud: false — yozuvlarni o'yinning o'zi chizadi
+//   run(el, ctx, { len, icon, hint, unit?, box?, stick?, aim?, btns?, angles?, steps?, hud? }, (K) => o'yin)   hud: false — yozuvlarni o'yinning o'zi chizadi
 //   o'yin = { step(dt, t), draw(dt, t), pose(), value(), bot?: { step(dt, t), pose(), value() }, extra?(), onExtra?(e), destroy?() }
+//   btns = [[tugma, belgi, "l" | "r", nomi]] — ekrandagi tugmalar; aim — o'ng barmoq (yoki sichqoncha) nishonga oladi: K.aim
 import { sfx } from "./sfx.js";
 import { player } from "./net.js";
 
@@ -15,7 +16,7 @@ export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export const gauss = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
 export const turnTo = (a, b, k) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k;
 
-const KEYS = { ArrowLeft: "l", KeyA: "l", ArrowRight: "r", KeyD: "r", ArrowUp: "u", KeyW: "u", ArrowDown: "d", KeyS: "d", Space: "go", Enter: "go" };
+const KEYS = { ArrowLeft: "l", KeyA: "l", ArrowRight: "r", KeyD: "r", ArrowUp: "u", KeyW: "u", ArrowDown: "d", KeyS: "d", Space: "go", Enter: "go", KeyR: "re", ShiftLeft: "bo", ShiftRight: "bo" };
 
 export function run(el, ctx, o, make) {
   const me = ctx.me, other = 1 - me, who = ctx.bot ? "Robot" : ctx.coop ? "Sherik" : "Raqib";
@@ -29,7 +30,8 @@ export function run(el, ctx, o, make) {
   const K = {
     el, box, ctx, me, other, coop: !!ctx.coop, bot: !!ctx.bot, R: rng(ctx.seed), col: COL[me], ocol: COL[other], who,
     W: o.box?.[0] || 400, H: o.box?.[1] || 600, t: -4, playing: false, done: false, over: false,
-    opp: { p: null, v: 0 }, keys: {}, ptr: null, shake: 0,
+    opp: { p: null, v: 0 }, keys: {}, ptr: null, shake: 0, btn: {},
+    aim: { x: 0, y: 0, on: false, mouse: false, px: 0, py: 0 }, // on — otyapti; x, y — tayoqcha yo'nalishi; mouse bo'lsa nishon (px, py) da
     /** Boshqaruv yo'nalishi [x, y] (−1..1, y pastga): klaviatura yoki barmoq bilan sudrash. */
     dir() {
       const k = K.keys, x = (k.r ? 1 : 0) - (k.l ? 1 : 0), y = (k.d ? 1 : 0) - (k.u ? 1 : 0), n = Math.hypot(x, y) || 1;
@@ -84,37 +86,46 @@ export function run(el, ctx, o, make) {
   hud.className = o.hud === false ? "hud bare" : "hud";
   hud.innerHTML = `<div class="tl"></div><div class="tr"></div><div class="bottom kit"></div><div class="center"></div>
     <div class="lead"><i style="background:${COL[me]}"></i><i style="background:${COL[other]}"></i></div>
-    <div class="stick" hidden><i></i></div><div class="kflash"></div><div class="kpop"></div>`;
-  const [tl, tr, bottom, center, lead, stickEl, flashEl, pop] = hud.children;
+    <div class="stick" hidden><i></i></div><div class="kflash"></div><div class="kpop"></div><div class="stick aim" hidden><i></i></div>`;
+  const [tl, tr, bottom, center, lead, stickEl, flashEl, pop, aimEl] = hud.children;
 
   // ── boshqaruv ──
-  let stick = [0, 0], from = null;
+  let stick = [0, 0], from = null, aimAt = null;
+  const press = (k, on) => { if (!!K.keys[k] === on) return; game[on ? "key" : "keyup"]?.(k); K.keys[k] = on; };
+  for (const [k, icon, side, label] of o.btns || []) {
+    const pad = hud.querySelector(`.pad.${side}`) || hud.appendChild(Object.assign(document.createElement("div"), { className: `pad ${side}` })), b = pad.appendChild(document.createElement("button"));
+    hud.classList.add("pads");
+    Object.assign(b, { type: "button", innerHTML: icon, ariaLabel: label, tabIndex: -1 });
+    b.onpointerdown = (e) => { e.stopPropagation(); e.preventDefault(); b.classList.add("on"); press(k, true); };
+    b.onpointerup = b.onpointercancel = b.onlostpointercapture = () => { b.classList.remove("on"); press(k, false); };
+    b.oncontextmenu = () => false;
+    K.btn[k] = b;
+  }
+  const place = (n, p) => { n.hidden = false; n.style.left = `${p.px}px`; n.style.top = `${p.py}px`; n.firstChild.style.transform = ""; };
+  const tilt = (n, a, b) => { const dx = b.px - a.px, dy = b.py - a.py, L = Math.hypot(dx, dy), m = Math.min(1, L / 48), v = L < 4 ? [0, 0] : [(dx / L) * m, (dy / L) * m]; n.firstChild.style.transform = `translate(${v[0] * 34}px,${v[1] * 34}px)`; return v; };
   const at = (e) => {
     const b = box.getBoundingClientRect();
     return { x: ((e.clientX - b.left) / b.width) * K.W, y: ((e.clientY - b.top) / b.height) * K.H, px: e.clientX - b.left, py: e.clientY - b.top, id: e.pointerId };
   };
   box.onpointerdown = (e) => {
     try { box.setPointerCapture(e.pointerId); } catch { /* sun'iy hodisa */ }
-    K.ptr = from = at(e);
-    if (o.stick) {
-      stickEl.hidden = false;
-      stickEl.style.left = `${from.px}px`;
-      stickEl.style.top = `${from.py}px`;
-      stickEl.firstChild.style.transform = "";
-    }
+    const p = at(e), mouse = e.pointerType === "mouse";
+    if (o.aim && !aimAt && (mouse || p.px > box.clientWidth / 2)) { aimAt = p; Object.assign(K.aim, { mouse, on: mouse, px: p.px, py: p.py }); if (!mouse) place(aimEl, p); return; }
+    if (from) return; // ikkinchi barmoq birinchisini uzib qo'ymasin
+    K.ptr = from = p;
+    if (o.stick) place(stickEl, from);
     game.down?.(K.ptr);
   };
   box.onpointermove = (e) => {
+    if (o.aim && e.pointerType === "mouse") { const p = at(e); Object.assign(K.aim, { mouse: true, px: p.px, py: p.py }); }
+    if (aimAt && e.pointerId === aimAt.id && !K.aim.mouse) { const [x, y] = tilt(aimEl, aimAt, at(e)), n = Math.hypot(x, y); if (n > 0.12) Object.assign(K.aim, { x: x / n, y: y / n }); K.aim.on = n > 0.3; }
     if (!from || e.pointerId !== from.id) return;
     K.ptr = at(e);
-    if (o.stick) {
-      const dx = K.ptr.px - from.px, dy = K.ptr.py - from.py, n = Math.hypot(dx, dy), m = Math.min(1, n / 48);
-      stick = n < 4 ? [0, 0] : [(dx / n) * m, (dy / n) * m];
-      stickEl.firstChild.style.transform = `translate(${stick[0] * 34}px,${stick[1] * 34}px)`;
-    }
+    if (o.stick) stick = tilt(stickEl, from, K.ptr);
     game.move?.(K.ptr, from);
   };
-  box.onpointerup = box.onpointercancel = (e) => {
+  box.onpointerup = box.onpointercancel = box.onlostpointercapture = (e) => {
+    if (aimAt && e.pointerId === aimAt.id) { aimAt = null; K.aim.on = false; aimEl.hidden = true; }
     if (!from || e.pointerId !== from.id) return;
     const f = from;
     game.up?.(at(e), f);
@@ -126,10 +137,7 @@ export function run(el, ctx, o, make) {
     const k = KEYS[e.code];
     if (!k || /INPUT|TEXTAREA/.test(e.target?.tagName)) return;
     e.preventDefault();
-    const on = e.type === "keydown";
-    if (on && !K.keys[k]) game.key?.(k);
-    if (!on && K.keys[k]) game.keyup?.(k);
-    K.keys[k] = on;
+    press(k, e.type === "keydown");
   };
   const onBlur = () => (K.keys = {});
   addEventListener("keydown", onKey);

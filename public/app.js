@@ -74,7 +74,7 @@ function card(g, i) {
   b.className = `card ${{ "3D": "d3", "2D": "d2" }[g.dim] || "classic"}`;
   b.dataset.k = kind(g);
   b.style.setProperty("--i", i);
-  b.innerHTML = `<span class="ico">${g.emoji}</span><b></b><small></small><span class="modes">${g.key === "pizza" ? "🏪 O'zimniki · " : ""}⚔️ Raqib · 🤝 Sherik</span>`;
+  b.innerHTML = `<span class="ico">${g.emoji}</span><b></b><small></small><span class="modes">${g.own ? "🏪 O'zimniki · " : ""}⚔️ Raqib · 🤝 Sherik</span>`;
   b.querySelector("b").textContent = g.name;
   if (g.dim) b.querySelector("b").insertAdjacentHTML("beforeend", `<span class="tag">${g.dim}</span>`);
   b.querySelector("small").textContent = g.rules;
@@ -90,10 +90,16 @@ document.querySelectorAll("#who button").forEach((b) => (b.onclick = (e) => {
   sfx("click");
 }));
 
+/** Maydoni bo'yiga cho'zilgan o'yinlar: telefonda ularga ko'proq joy beriladi (barmoq bilan bosish oson bo'lsin). */
+const tall = (g) => !!(g.own || games[g.pair].own || ["base", "space", "hop"].includes(g.file));
+
+/** Rejim tanlanguncha yoki video ko'rilguncha o'yin fayllari yuklanib turadi. */
+const warm = (g) => g.live && import(`./${g.file}.js`).catch(() => {});
+
 function pickMode(g) {
   if (!vsBot && needName()) return;
   sfx("click");
-  if (g.live) import(`./${g.file}.js`).catch(() => {}); // rejim tanlaguncha 3D fayllar yuklanib turadi
+  warm(g);
   haptic();
   const pair = games[g.pair];
   $("#mode-ico").textContent = g.emoji;
@@ -111,12 +117,13 @@ function pickMode(g) {
       bot ? startSolo(x.key) : create(x.key);
     };
   }
-  $("#opt-own").hidden = g.key !== "pizza"; // doimiy pitseriya: raqibsiz, istagan payt davom ettiriladi
+  $("#opt-own").hidden = !g.own; // o'z biznesim: raqibsiz, istagan payt davom ettiriladi
+  if (g.own) [$("#opt-own b").textContent, $("#opt-own small").textContent] = g.own;
   $("#opt-own").onclick = async (e) => {
     e.preventDefault();
     sfx("click");
     $("#mode").close();
-    await intro({ ...g, rules: "Xamirni yoying, sousni o'zingiz surting, pishirib soting! Topgan pulingizga pitseriyangizni kattalashtirasiz." });
+    await intro({ ...g, rules: g.own[1] });
     startSolo(g.key, true);
   };
   $("#who").hidden = !g.live;
@@ -250,8 +257,9 @@ async function act(data) {
   const op = data.startsWith("j:") ? "join" : data === "again" ? "again" : "move";
   if (op === "join") {
     if (needName()) return;
-    const r = room;
-    await intro(games[data.slice(2)]);
+    const r = room, g = games[data.slice(2)];
+    warm(g);
+    await intro(g);
     if (room !== r || (S?.me ?? null) !== null) return; // video paytida chiqib ketgan yoki allaqachon qo'shilgan
   }
   try {
@@ -319,7 +327,7 @@ function apply(s) {
 
   const el = $("#room");
   el.classList.toggle("live-game", g.live);
-  el.classList.toggle("tall", g.file === "pizza");
+  el.classList.toggle("tall", tall(g));
   const playing = g.live && s.ready && s.me !== null;
   if (playing && s.live.seed !== liveSeed) mount(s);
   if (!playing) unmount();
@@ -365,7 +373,7 @@ async function mount(s) {
     timeout: () => act("timeout"),
     api,
   });
-  if (live.pose) rec = recorder(() => live?.pose, serverNow);
+  if ("pose" in live) rec = recorder(() => live?.pose, serverNow); // qiymati emas, borligi: o'yin boshlanguncha pose bo'sh (null) bo'lishi mumkin
   live.update(S);
 }
 
@@ -446,7 +454,7 @@ function confetti() {
 // ── kompyuter bilan mashq: server xonasisiz, robot o'yin modulining ichida yashaydi ──
 let solo = null;
 
-/** own — "Mening pitseriyam": robotsiz va vaqtsiz, hammasi saqlanadi. */
+/** own — "O'z biznesim": robotsiz va vaqtsiz, hammasi saqlanadi. */
 async function startSolo(key, own) {
   stopSolo();
   unmount();
@@ -460,10 +468,10 @@ async function startSolo(key, own) {
   swap(() => {
     $("#hub").hidden = true;
     $("#room").hidden = false;
-    $("#room").className = `live-game playing solo${g.file === "pizza" ? " tall" : ""}`;
+    $("#room").className = `live-game playing solo${tall(g) ? " tall" : ""}`;
     $("#lobby").hidden = true;
     clearBoard();
-    $("#title").innerHTML = own ? "🏪 Mening pitseriyam" : `${g.emoji} ${g.name}<small>🤖 Kompyuter bilan · ${g.coop ? "sherik" : "raqib"}</small>`;
+    $("#title").innerHTML = own ? `🏪 ${g.own[0]}` : `${g.emoji} ${g.name}<small>🤖 Kompyuter bilan · ${g.coop ? "sherik" : "raqib"}</small>`;
   });
   tg?.BackButton?.show();
   loading(g.dim === "3D" ? "3D o'yin yuklanmoqda..." : "O'yin yuklanmoqda...");
@@ -562,6 +570,7 @@ tg?.BackButton?.onClick(leave);
   $("#grid").replaceChildren(...list.games.filter((g) => !g.coop).map(card));
   filter("all", $(".tabs button"));
   loadTop();
+  setTimeout(() => import("three").catch(() => {}), 1500); // o'yin tanlaguncha og'ir 3D kutubxona yuklanib turadi
 
   if (r) {
     room = r;

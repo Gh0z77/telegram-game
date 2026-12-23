@@ -7,7 +7,7 @@ const LEN = 75, RAD = 720, GAP = 7, FOOD = 230, START = 10;
 const HUES = ["#ff9a3f", "#2ee59d", "#c77dff", "#ffd23f", "#5fd3ff"];
 
 export const mount = (el, ctx) => run(el, ctx, {
-  len: LEN, icon: "🐍", hint: "Barmoqni sudrang yoki ← ↑ ↓ → · tanaga urilmang", stick: true, angles: [2], steps: [3, 4],
+  len: LEN, icon: "🐍", hint: "Barmoqni sudrang yoki ← ↑ ↓ → · tanaga urilmang\n⚡ (yoki Space) — tez yurish, lekin uzunlik sarflaydi", stick: true, btns: [["go", "⚡", "r", "Tez yurish"]], angles: [2], steps: [3, 4],
 }, (K) => {
   const R = K.R, g = K.g;
   const spot = (r = R, k = 0.94) => { const a = r() * 6.283, d = Math.sqrt(r()) * RAD * k; return [Math.cos(a) * d, Math.sin(a) * d]; };
@@ -37,8 +37,7 @@ export const mount = (el, ctx) => run(el, ctx, {
     const w = width(s) + 9;
     for (let i = food.length - 1; i >= 0; i--) {
       const f = food[i], dx = s.x - f.x, dy = s.y - f.y, d2 = dx * dx + dy * dy;
-      if (d2 > (w * 2.6) ** 2) continue;
-      if (d2 > w * w) { f.x += dx * 0.05; f.y += dy * 0.05; continue; } // yaqindagi ovqat boshga tortiladi
+      if (d2 > w * w) continue; // ovqatni aniq borib yeyish kerak
       s.len += f.v;
       s.eat = 1;
       if (f.drop) food.splice(i, 1);
@@ -52,6 +51,18 @@ export const mount = (el, ctx) => run(el, ctx, {
     for (let i = o === foe && s === me ? 1 : 0; i < o.path.length; i++) { const dx = s.x - o.path[i][0], dy = s.y - o.path[i][1]; if (dx * dx + dy * dy < r * r) return true; }
     return false;
   };
+  /** ⚡ bosilganda tezlashadi: soniyasiga 5 bo'g'in sarflanadi, dumidan sharchalar tushib qoladi. */
+  function sprint(s, dt) {
+    s.fast = K.keys.go && s.len > START;
+    if (!s.fast) return 128;
+    if ((s.burn = (s.burn || 0) + dt * 5) >= 1) {
+      s.burn -= 1;
+      s.len--;
+      const [x, y] = s.path.at(-1);
+      if (food.length < 420 && Math.random() < 0.6) food.push({ x, y, v: 1, c: s.col, ph: Math.random() * 6, drop: true });
+    }
+    return 225;
+  }
   function burst(s) { // o'lgan ilon ovqatga aylanadi
     s.path.forEach(([x, y], i) => {
       if (i % 2 === 0 && food.length < 420) food.push({ x: x + (Math.random() - 0.5) * 14, y: y + (Math.random() - 0.5) * 14, v: 1, big: 1, c: s.col, ph: Math.random() * 6, drop: true });
@@ -99,7 +110,10 @@ export const mount = (el, ctx) => run(el, ctx, {
       else {
         const [dx, dy] = K.dir();
         if (Math.hypot(dx, dy) > 0.15) me.a = turnTo(me.a, Math.atan2(dy, dx), Math.min(1, dt * 7));
-        go(me, dt);
+        const v = sprint(me, dt);
+        if (me.fast && !me.was) sfx("whoosh", { vol: 0.4 });
+        me.was = me.fast;
+        go(me, dt, v);
         eat(me, true);
         const crash = me.inv <= 0 && ((!K.coop && hits(me, foe)) || bots.some((b) => hits(me, b)));
         if (crash || Math.hypot(me.x, me.y) > RAD) die(me, true);
@@ -124,7 +138,7 @@ export const mount = (el, ctx) => run(el, ctx, {
       pose: () => null, // robot ilon shu yerda yashaydi
       value: () => (foe.dead ? foe.keep : foe.len),
     },
-    auto() { think(me, 0.016, 0.9); return [Math.cos(me.ai.ta), Math.sin(me.ai.ta)]; },
+    auto() { think(me, 0.016, 0.9); K.keys.go = me.len > 24 && K.t % 7 < 1.1; K.btn.go.classList.toggle("on", K.keys.go); return [Math.cos(me.ai.ta), Math.sin(me.ai.ta)]; },
     pose: () => [+me.x.toFixed(1), +me.y.toFixed(1), +me.a.toFixed(2), me.dead ? 1 : 0, me.len],
     value: () => score,
     draw(dt, t) {
@@ -139,6 +153,7 @@ export const mount = (el, ctx) => run(el, ctx, {
         foe.len = clamp(o[4] | 0, 1, 2000);
         trail(foe, Math.min(d, 60));
       }
+      K.btn.go.style.setProperty("--k", clamp((me.len - START) / 30, 0, 1));
       const { W, H } = K, z = 1 - Math.min(0.28, me.len * 0.0016);
       K.cx = (K.cx ?? me.x) + (me.x - (K.cx ?? me.x)) * Math.min(1, dt * 9);
       K.cy = (K.cy ?? me.y) + (me.y - (K.cy ?? me.y)) * Math.min(1, dt * 9);
@@ -175,6 +190,7 @@ export const mount = (el, ctx) => run(el, ctx, {
         g.globalAlpha = s.inv > 0 ? 0.55 + 0.3 * Math.sin(t * 16) : 1;
         g.lineCap = g.lineJoin = "round";
         const line = () => { g.beginPath(); g.moveTo(s.x, s.y); for (const [x, y] of s.path) g.lineTo(x, y); g.stroke(); };
+        if (s.fast) { g.strokeStyle = s.col + "44"; g.lineWidth = w * 2 + 14 + Math.sin(t * 30) * 4; line(); }
         g.strokeStyle = "#00000055"; g.lineWidth = w * 2 + 5; line();
         g.strokeStyle = s.col; g.lineWidth = w * 2; line();
         g.fillStyle = "#ffffff40";

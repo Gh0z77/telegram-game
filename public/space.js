@@ -7,13 +7,14 @@ import * as burst from "./vendor/pixelfx/fx/pickups/collect-burst.js";
 import { sfx } from "./sfx.js";
 import { player } from "./net.js";
 
-const W = 180, H = 320, LEN = 60, TARGET = 400;
+const W = 180, H = 320, LEN = 60;
 const SHIP = ["....a....", "...aba...", "...aba...", "..aabaa..", ".aaacaaa.", "aaacccaaa", "aa.c.c.aa", "a..d.d..a"];
 const SHIP_PAL = [
   { a: "#ff3b5c", b: "#9ff3ff", c: "#7a1030", d: "#ffb02e" },
   { a: "#2f8bff", b: "#fff3a6", c: "#123a7a", d: "#ffb02e" },
 ];
 const ROCK_COLS = ["#5a4e7a", "#8a7fb0", "#2b2440", "#c9c1ea"], GOLD_COLS = ["#d79b12", "#ffd23f", "#fff3a6"], FLAME = ["#ffb02e", "#ff5a3c", "#ffe26b"];
+const HEAT = 0.05, COOL = 0.6, JAM = 1.2; // har o'q qizdiradi, otilmasa soviydi; to'lib ketsa qurol shuncha soniya qotadi
 const pan = (x) => (x / W - 0.5) * 1.2;
 
 function rng(seed) {
@@ -96,18 +97,18 @@ export function mount(el, ctx) {
   const g = mk().getContext("2d"), fxCanvas = mk(), fg = fxCanvas.getContext("2d");
   const hud = document.createElement("div");
   hud.className = "hud";
-  hud.innerHTML = `<div class="tl"></div><div class="tr"></div><div class="center"></div><div class="bottom" style="display:none;white-space:pre-line;text-align:center;font-size:13px"></div>`;
+  hud.innerHTML = `<div class="tl"></div><div class="tr"></div><div class="center"></div><div class="bottom" style="display:none;white-space:pre-line;text-align:center;font-size:13px"></div><div class="pad r"><button type="button" class="big" aria-label="Otish" tabindex="-1">🔥</button></div>`;
   box.append(hud);
   wrap.append(box);
   el.append(wrap);
-  const [tl, tr, center, bottom] = hud.children;
+  const [tl, tr, center, bottom, pad] = hud.children, gun = pad.firstChild;
 
   // pixelfx effektlari
   const frame = createFrame(W, H), img = new ImageData(W, H), fxs = [];
   const fx = (mod, o) => { fxs.push(createFx(mod, o)); if (fxs.length > 14) fxs.shift(); };
 
   // holat
-  const ship = { x: W / 2 + (me ? 30 : -30), y: H - 40, lives: 3, inv: 0, score: 0, shield: false, dbl: 0 };
+  const ship = { x: W / 2 + (me ? 30 : -30), y: H - 40, lives: 3, inv: 0, score: 0, shield: false, dbl: 0, heat: 0, jam: 0 };
   const ghost = player();
   const opp = { x: W / 2 + (me ? -30 : 30), y: H - 40, score: 0, lives: 3, tx: 0, ty: 0, seen: false };
   const bot = ctx.bot ? { x: opp.x, y: H - 40, lives: 3, inv: 0, score: 0, fireT: 0.3, aimT: 0, tx: opp.x, bullets: [], done: false } : null;
@@ -116,19 +117,31 @@ export function mount(el, ctx) {
   let fireT = 0, oppFireT = 0, doneAt = 0, done = false, over = false, sentTimeout = false;
   let flash = 0, shake = 0, slow = 0, combo = 0, comboT = -9;
 
-  // boshqaruv: klaviatura yoki barmoq/sichqoncha bilan sudrash
-  const keys = {};
-  let pointer = null;
+  // boshqaruv: bir barmoq kemani suradi, 🔥 tugma (yoki ikkinchi barmoq) otadi. Kompyuterda: sichqoncha + bosish yoki klavishlar + Space
+  const keys = {}, fingers = new Set();
+  let pointer = null, drag = null;
   const onKey = (e) => {
-    const k = { ArrowUp: "u", KeyW: "u", ArrowDown: "d", KeyS: "d", ArrowLeft: "l", KeyA: "l", ArrowRight: "r", KeyD: "r" }[e.code];
+    const k = { ArrowUp: "u", KeyW: "u", ArrowDown: "d", KeyS: "d", ArrowLeft: "l", KeyA: "l", ArrowRight: "r", KeyD: "r", Space: "fire", Enter: "fire" }[e.code];
     if (k) { keys[k] = e.type === "keydown"; e.preventDefault(); }
   };
   addEventListener("keydown", onKey);
   addEventListener("keyup", onKey);
   const toGame = (e) => { const b = box.getBoundingClientRect(); return { x: ((e.clientX - b.left) / b.width) * W, y: ((e.clientY - b.top) / b.height) * H - 22 }; };
-  box.onpointerdown = (e) => { pointer = toGame(e); box.setPointerCapture(e.pointerId); };
-  box.onpointermove = (e) => { if (pointer) pointer = toGame(e); };
-  box.onpointerup = box.onpointercancel = () => (pointer = null);
+  box.onpointerdown = (e) => {
+    try { box.setPointerCapture(e.pointerId); } catch { /* sun'iy hodisa */ }
+    if (e.pointerType === "mouse" || drag) return void fingers.add(e.pointerId);
+    const p = toGame(e);
+    drag = { id: e.pointerId, x: p.x, y: p.y, sx: ship.x, sy: ship.y }; // barmoq qayerga qo'yilsa ham kema o'z joyidan suriladi
+  };
+  box.onpointermove = (e) => {
+    const p = toGame(e);
+    if (e.pointerType === "mouse") pointer = { x: p.x, y: p.y + 22 };
+    else if (drag?.id === e.pointerId) pointer = { x: drag.sx + (p.x - drag.x) * 1.25, y: drag.sy + (p.y - drag.y) * 1.25 };
+  };
+  box.onpointerup = box.onpointercancel = box.onlostpointercapture = (e) => { fingers.delete(e.pointerId); if (drag?.id === e.pointerId) drag = pointer = null; };
+  gun.onpointerdown = (e) => { e.stopPropagation(); e.preventDefault(); gun.classList.add("on"); fingers.add("gun"); };
+  gun.onpointerup = gun.onpointercancel = gun.onlostpointercapture = () => { gun.classList.remove("on"); fingers.delete("gun"); };
+  gun.oncontextmenu = () => false;
 
   const posOf = (a, t) => { const age = t - a.t; return [a.x + Math.sin(age * a.wob) * a.wa, -a.r + a.vy * age]; };
   const alive = (a, t) => !killed.has(a.id) && t >= a.t && posOf(a, t)[1] < H + a.r;
@@ -242,8 +255,13 @@ export function mount(el, ctx) {
       ship.x = Math.max(6, Math.min(W - 6, ship.x));
       ship.y = Math.max(20, Math.min(H - 8, ship.y));
       ship.dbl -= dt;
-      if ((fireT -= dt) <= 0) {
+      const trig = keys.fire || fingers.size > 0;
+      fireT -= dt;
+      if (ship.jam > 0) { if ((ship.jam -= dt) <= 0) { ship.heat = 0; gun.classList.remove("call"); sfx("upgrade", { vol: 0.4, pitch: 1.4 }); } }
+      else if (!trig) ship.heat = Math.max(0, ship.heat - COOL * dt);
+      if (trig && ship.jam <= 0 && fireT <= 0) {
         fireT = 0.16;
+        if ((ship.heat += HEAT) >= 1) { ship.jam = JAM; gun.classList.add("call"); texts.push({ x: ship.x, y: ship.y - 14, s: "QIZIB KETDI!", age: 0, c: "#ff8a5c", big: true }); sfx("click", { vol: 1, pitch: 0.5 }); part(ship.x, ship.y - 4, 10, ["#9aa0b5", "#d7dbe8"], 40, 0.7, -10); }
         bullets.push({ x: ship.x - 3, y: ship.y - 4, vx: 0 }, { x: ship.x + 3, y: ship.y - 4, vx: 0 });
         if (ship.dbl > 0) bullets.push({ x: ship.x - 4, y: ship.y - 2, vx: -45 }, { x: ship.x + 4, y: ship.y - 2, vx: 45 });
         sfx("laser", { vol: 0.22, pan: pan(ship.x) });
@@ -350,6 +368,11 @@ export function mount(el, ctx) {
     if (opp.seen && opp.lives > 0 && !botBlink) { g.globalAlpha = done || bot ? 1 : 0.75; g.drawImage(ships[other], Math.round(opp.x - 4), Math.round(opp.y - 4)); g.globalAlpha = 1; }
     if (ship.lives > 0 && (ship.inv <= 0 || Math.floor(ship.inv * 10) % 2)) {
       g.drawImage(ships[me], Math.round(ship.x - 4), Math.round(ship.y - 4));
+      if (ship.heat > 0.02) { // qurol issig'i — kema ostidagi chiziq
+        const k = ship.jam > 0 ? ship.jam / JAM : ship.heat, x = Math.round(ship.x) - 7, y = Math.round(ship.y) + 8;
+        g.fillStyle = "#2b2440"; g.fillRect(x, y, 14, 2);
+        g.fillStyle = ship.jam > 0 ? "#ff5a3c" : k > 0.7 ? "#ffb02e" : "#5fd3ff"; g.fillRect(x, y, Math.round(14 * k), 2);
+      }
       if (ship.shield) { g.strokeStyle = `rgba(95,211,255,${0.55 + 0.3 * Math.sin(t * 8)})`; g.lineWidth = 1; g.beginPath(); g.arc(ship.x, ship.y, 9, 0, Math.PI * 2); g.stroke(); }
     }
     g.textAlign = "center";
@@ -384,7 +407,10 @@ export function mount(el, ctx) {
 
     const hearts = "❤️".repeat(Math.max(0, ship.lives)) + "🖤".repeat(3 - Math.max(0, ship.lives));
     tl.textContent = `${hearts}${ship.shield ? " 🛡" : ""}${ship.dbl > 0 ? " ⚡" : ""}  ${Math.max(0, Math.ceil(LEN - Math.max(0, t)))}s`;
-    tr.textContent = ctx.coop ? `⭐ ${ship.score + opp.score}/${TARGET}` : `${ship.score} : ${opp.score}`;
+    gun.style.setProperty("--k", ship.jam > 0 ? ship.jam / JAM : ship.heat);
+    gun.style.setProperty("--c", ship.jam > 0 || ship.heat > 0.7 ? "#ff5a3c" : "#5fd3ff");
+    pad.hidden = t < -3 || done;
+    tr.textContent = ctx.coop ? `⭐ ${ship.score + opp.score}/${ctx.target}` : `${ship.score} : ${opp.score}`;
     const watching = done && !over && opp.seen && opp.lives > 0 && t < LEN && performance.now() - doneAt > 2500;
     const label = watching ? `👀 ${ctx.coop ? "Sherigingizni" : "Raqibni"} kuzatyapsiz\nNatijani kutamiz...` : "";
     if (bottom.textContent !== label) { bottom.textContent = label; bottom.style.display = label ? "" : "none"; }
