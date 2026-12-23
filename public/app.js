@@ -11,6 +11,7 @@ tg?.ready();
 tg?.expand();
 tg?.setHeaderColor?.("#0f0f13");
 tg?.setBackgroundColor?.("#0f0f13");
+if (tg?.isVersionAtLeast?.("7.7")) tg.disableVerticalSwipes(); // pastga surilganda o'yin yopilib qolmasin
 const $ = (s) => document.querySelector(s);
 const haptic = (k = "light") => tg?.HapticFeedback?.impactOccurred(k);
 const swap = (fn) => (document.startViewTransition ? document.startViewTransition(fn) : fn());
@@ -73,7 +74,7 @@ function card(g, i) {
   b.className = `card ${{ "3D": "d3", "2D": "d2" }[g.dim] || "classic"}`;
   b.dataset.k = kind(g);
   b.style.setProperty("--i", i);
-  b.innerHTML = `<span class="ico">${g.emoji}</span><b></b><small></small><span class="modes">⚔️ Raqib · 🤝 Sherik</span>`;
+  b.innerHTML = `<span class="ico">${g.emoji}</span><b></b><small></small><span class="modes">${g.key === "pizza" ? "🏪 O'zimniki · " : ""}⚔️ Raqib · 🤝 Sherik</span>`;
   b.querySelector("b").textContent = g.name;
   if (g.dim) b.querySelector("b").insertAdjacentHTML("beforeend", `<span class="tag">${g.dim}</span>`);
   b.querySelector("small").textContent = g.rules;
@@ -110,6 +111,14 @@ function pickMode(g) {
       bot ? startSolo(x.key) : create(x.key);
     };
   }
+  $("#opt-own").hidden = g.key !== "pizza"; // doimiy pitseriya: raqibsiz, istagan payt davom ettiriladi
+  $("#opt-own").onclick = async (e) => {
+    e.preventDefault();
+    sfx("click");
+    $("#mode").close();
+    await intro({ ...g, rules: "Xamirni yoying, sousni o'zingiz surting, pishirib soting! Topgan pulingizga pitseriyangizni kattalashtirasiz." });
+    startSolo(g.key, true);
+  };
   $("#who").hidden = !g.live;
   $("#watch").onclick = () => intro(g, true);
   $("#mode").showModal();
@@ -310,6 +319,7 @@ function apply(s) {
 
   const el = $("#room");
   el.classList.toggle("live-game", g.live);
+  el.classList.toggle("tall", g.file === "pizza");
   const playing = g.live && s.ready && s.me !== null;
   if (playing && s.live.seed !== liveSeed) mount(s);
   if (!playing) unmount();
@@ -353,6 +363,7 @@ async function mount(s) {
     now: serverNow,
     finish: (v) => { goneAt = Date.now() + 4000; act(doneMsg = `done:${v}`); },
     timeout: () => act("timeout"),
+    api,
   });
   if (live.pose) rec = recorder(() => live?.pose, serverNow);
   live.update(S);
@@ -435,22 +446,24 @@ function confetti() {
 // ── kompyuter bilan mashq: server xonasisiz, robot o'yin modulining ichida yashaydi ──
 let solo = null;
 
-async function startSolo(key) {
+/** own — "Mening pitseriyam": robotsiz va vaqtsiz, hammasi saqlanadi. */
+async function startSolo(key, own) {
   stopSolo();
   unmount();
   const g = games[key];
   solo = { key, res: [undefined, undefined], judged: false, tick: 0 };
   const my = solo;
   room = null;
-  S = { players: [nameInput.value.trim() || "Siz", "Robot 🤖"] };
+  const name = isTg ? $("#tgname").textContent : nameInput.value.trim();
+  S = { players: [name || "Siz", "Robot 🤖"] };
   history.replaceState(null, "", location.pathname);
   swap(() => {
     $("#hub").hidden = true;
     $("#room").hidden = false;
-    $("#room").className = "live-game playing solo";
+    $("#room").className = `live-game playing solo${g.file === "pizza" ? " tall" : ""}`;
     $("#lobby").hidden = true;
     clearBoard();
-    $("#title").innerHTML = `${g.emoji} ${g.name}<small>🤖 Kompyuter bilan · ${g.coop ? "sherik" : "raqib"}</small>`;
+    $("#title").innerHTML = own ? "🏪 Mening pitseriyam" : `${g.emoji} ${g.name}<small>🤖 Kompyuter bilan · ${g.coop ? "sherik" : "raqib"}</small>`;
   });
   tg?.BackButton?.show();
   loading(g.dim === "3D" ? "3D o'yin yuklanmoqda..." : "O'yin yuklanmoqda...");
@@ -459,10 +472,15 @@ async function startSolo(key) {
     loading(false);
     return toast("O'yinni yuklab bo'lmadi — internetni tekshiring");
   }
+  if (own) await Promise.race([mod.wallet(api).ready, new Promise((r) => setTimeout(r, 5000))]); // saqlangan pul va uskunalar
   if (solo !== my) return;
   loading(false);
   const el = $("#live");
   el.classList.add("on");
+  if (own) {
+    live = mod.mount(el, { career: true, seed: 1, t0: Date.now() / 1000 - 5, me: 0, names: [name], api, now: () => Date.now() / 1000, reload: () => startSolo(key, true) });
+    return;
+  }
   live = mod.mount(el, {
     seed: 1 + Math.floor(Math.random() * 1e9),
     t0: Date.now() / 1000 + 4,
@@ -475,6 +493,7 @@ async function startSolo(key) {
     finish: (v) => soloDone(my, 0, v),
     finishBot: (v) => soloDone(my, 1, v),
     timeout: () => soloJudge(my),
+    api,
   });
   my.tick = setInterval(() => live?.update({ over: my.judged, rt: [null, null] }), 160);
 }

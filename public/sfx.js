@@ -106,6 +106,21 @@ const SOUNDS = {
   horn: (v) => { tone({ type: "sawtooth", f: 196, dur: 0.9, vol: 0.12 * v, attack: 0.08 }); tone({ type: "sawtooth", f: 294, dur: 0.9, vol: 0.08 * v, attack: 0.08 }); },
   alarm: (v) => { tone({ type: "square", f: 880, dur: 0.12, vol: 0.12 * v }); tone({ type: "square", f: 660, dur: 0.12, vol: 0.12 * v, at: 0.14 }); },
   wave: (v) => notes([440, 554, 659], "sawtooth", 0.1, 0.08 * v, 0.3),
+  // pitseriya
+  slap: (v) => { tone({ f: 150, f2: 55, dur: 0.14, vol: 0.5 * v }); hiss({ f: 1400, f2: 250, dur: 0.1, vol: 0.45 * v }); },
+  roll: (v) => hiss({ f: 420, f2: 260, dur: 0.12, vol: 0.7 * v, attack: 0.04 }),
+  squish: (v, p, k = 1) => { hiss({ kind: "bandpass", f: 520 * k, f2: 260 * k, q: 3, dur: 0.13, vol: 1.3 * v, attack: 0.03 }); tone({ f: 190 * k, f2: 120 * k, dur: 0.08, vol: 0.16 * v }); },
+  sprinkle: (v) => { for (let i = 0; i < 3; i++) hiss({ kind: "highpass", f: 5200, dur: 0.02, vol: 0.09 * v, at: i * 0.022 }); },
+  plop: (v, p, k = 1) => { tone({ f: 360 * k, f2: 130 * k, dur: 0.09, vol: 0.3 * v }); hiss({ f: 900, f2: 300, dur: 0.05, vol: 0.18 * v }); },
+  sizzle: (v) => hiss({ kind: "highpass", f: 3800, f2: 5200, dur: 1.1, vol: 0.16 * v, attack: 0.08 }),
+  bell: (v) => { tone({ f: 2093, dur: 1.1, vol: 0.28 * v }); tone({ f: 3951, dur: 0.7, vol: 0.12 * v }); tone({ f: 5587, dur: 0.3, vol: 0.06 * v }); },
+  door: (v) => { tone({ f: 1175, dur: 0.4, vol: 0.1 * v }); tone({ f: 932, dur: 0.6, vol: 0.1 * v, at: 0.16 }); },
+  cash: (v) => { hiss({ kind: "highpass", f: 2600, dur: 0.05, vol: 0.3 * v }); hiss({ kind: "highpass", f: 3200, dur: 0.07, vol: 0.3 * v, at: 0.08 }); tone({ f: 2637, dur: 0.5, vol: 0.18 * v, at: 0.12 }); tone({ f: 3520, dur: 0.6, vol: 0.14 * v, at: 0.16 }); },
+  crust: (v) => { for (let i = 0; i < 4; i++) hiss({ kind: "bandpass", f: 1800 + Math.random() * 1600, q: 2, dur: 0.03, vol: 0.4 * v, at: i * 0.045 + Math.random() * 0.02 }); },
+  munch: (v) => { for (let i = 0; i < 3; i++) hiss({ kind: "bandpass", f: 900 + Math.random() * 500, q: 1.5, dur: 0.07, vol: 0.5 * v, at: i * 0.21 }); },
+  mumble: (v, p, k = 1) => { for (let i = 0; i < 6; i++) { const f = (150 + Math.random() * 90) * k; tone({ type: "triangle", f, f2: f * (0.8 + Math.random() * 0.5), dur: 0.07, vol: 0.16 * v, at: i * 0.095, pan: p }); hiss({ kind: "bandpass", f: 700 + Math.random() * 1500, q: 6, dur: 0.05, vol: 0.12 * v, at: i * 0.095, pan: p }); } },
+  star: (v, p, k = 1) => { tone({ type: "triangle", f: 660 * k, dur: 0.22, vol: 0.4 * v }); tone({ f: 1320 * k, dur: 0.3, vol: 0.16 * v }); },
+  meow: (v) => { tone({ type: "sawtooth", f: 520, f2: 880, dur: 0.18, vol: 0.12 * v, attack: 0.05 }); tone({ type: "sawtooth", f: 860, f2: 430, dur: 0.32, vol: 0.12 * v, at: 0.2, attack: 0.03 }); },
 };
 
 /** Bir martalik ovoz. opts: { vol: 0..1, pan: -1..1, pitch: ko'paytiruvchi (place/perfect uchun) } */
@@ -145,6 +160,23 @@ export function engine({ base = 45, range = 150, vol = 0.1, kind = "car" } = {})
       setTimeout(() => { o1.stop(); o2.stop(); g.disconnect(); }, 300);
     },
   };
+}
+
+/** Pitseriya musiqasi: shu yerda o'ylab topilgan yengil 6/8 kuy. on() / off(). */
+export function tune() {
+  const CH = [[57, 60, 64], [52, 56, 59], [57, 60, 64], [50, 53, 57], [55, 59, 62], [48, 52, 55], [52, 56, 59], [57, 60, 64]], hz = (m) => 440 * 2 ** ((m - 69) / 12);
+  let id = 0, at = 0, n = 0;
+  const step = () => {
+    if (muted || !A()) return;
+    if (at < ac.currentTime) at = ac.currentTime + 0.05;
+    for (; at < ac.currentTime + 0.35; at += 0.17, n++) {
+      const c = CH[Math.floor(n / 6) % 8], k = n % 6, dly = at - ac.currentTime;
+      if (k % 3 === 0) tone({ type: "triangle", f: hz(c[k ? 1 : 0] - 12), dur: 0.26, vol: 0.09, at: dly });
+      else tone({ type: "triangle", f: hz(c[k % 3]), dur: 0.09, vol: 0.03, at: dly });
+      if (Math.random() < (k % 3 ? 0.35 : 0.75)) tone({ type: "square", f: hz(c[Math.floor(Math.random() * 3)] + 12), dur: 0.12, vol: 0.018, at: dly, attack: 0.02 });
+    }
+  };
+  return { on() { if (!id) id = setInterval(step, 120); }, off() { clearInterval(id); id = 0; } };
 }
 
 export const audio = {

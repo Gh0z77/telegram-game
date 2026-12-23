@@ -1,4 +1,4 @@
-"""Sayt o'yinlari API: POST /api/room  {op: list|create|join|move|again|chat|state, ...}"""
+"""Sayt o'yinlari API: POST /api/room  {op: list|create|join|move|again|chat|state|pizza, ...}"""
 import hashlib
 import html
 import hmac
@@ -103,6 +103,22 @@ def handle(b):
         name = str(b.get("name") or "").strip()[:20] or "O'yinchi"
     if op == "me":
         return {"tg": bool(user), "name": name}
+
+    if op == "pizza":  # doimiy pitseriya: Telegram akkauntiga muddatsiz saqlanadi, mehmonniki faqat o'z telefonida turadi
+        if not user:
+            return {"guest": True}
+        key, new = f"pizza:{pid}", b.get("save")
+        if new is None:
+            return {"save": json.loads(db.cmd("GET", key) or "null")}
+        age = lambda d: (d["total"], -d["money"], d["day"])  # qaysi nusxa keyingi (pizza-sim.js dagi newer bilan bir xil)
+        if not isinstance(new, dict) or any(not isinstance(new.get(k), int) for k in ("total", "money", "day")) or len(json.dumps(new)) > 2000:
+            raise Bad("save")
+        with db.lock(key):  # kechikib kelgan eski nusxa yangisini bosib ketmasin
+            old = json.loads(db.cmd("GET", key) or "null")
+            if old and age(old) > age(new):
+                return {"save": old}
+            db.cmd("SET", key, json.dumps(new))
+        return {"save": new}
 
     if op == "create":
         if b.get("game") not in GAMES:

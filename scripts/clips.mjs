@@ -11,8 +11,9 @@ const pilots = readFileSync(new URL("./pilots.js", import.meta.url), "utf8");
 const out = new URL("../public/video/", import.meta.url);
 mkdirSync(out, { recursive: true });
 
-// pre — yozishdan oldin necha soniya o'ynaladi, len — video uzunligi
+// pre — yozishdan oldin necha soniya o'ynaladi, len — video uzunligi, real — haqiqiy vaqtda yozish (og'ir sahnada kadrma-kadr olish qotib qoladi)
 const LIVE = {
+  pizza: { pre: 0, len: 18, seed: 7, w: 400, h: 640, real: true },
   hoop: { pre: 5, len: 10, seed: 7 }, zombi: { pre: 22, len: 10, seed: 11 }, plane: { pre: 5, len: 10, seed: 11 }, snake: { pre: 6, len: 10, seed: 5 },
   slice: { pre: 14, len: 10, seed: 11 }, hop: { pre: 3, len: 10, seed: 11 }, race: { pre: 8, len: 11, seed: 7 }, tank: { pre: 0, len: 12, seed: 7 },
   tankco: { file: "tank", coop: true, pre: 6, len: 11, seed: 7 }, stack: { pre: 2, len: 10, seed: 7 }, run: { file: "runner", pre: 2, len: 11, seed: 5, w: 480, h: 270 },
@@ -35,18 +36,29 @@ async function record(p, key, len, each) {
   await enc.end();
 }
 
+async function film(p, key, len) {
+  const got = [];
+  p.on("Page.screencastFrame", (m) => { got.push([m.metadata.timestamp, m.data]); p.s("Page.screencastFrameAck", { sessionId: m.sessionId }); });
+  await p.s("Page.startScreencast", { format: "jpeg", quality: 90 });
+  await new Promise((r) => setTimeout(r, len * 1000 + 300));
+  await p.s("Page.stopScreencast");
+  const enc = encoder(key);
+  for (let i = 0, j = 0; i < len * FPS; i++) { while (got[j + 1]?.[0] <= got[0][0] + i / FPS) j++; await enc.add(Buffer.from(got[j][1], "base64")); }
+  await enc.end();
+}
+
 async function live(c, key) {
   const o = LIVE[key], file = o.file || key, p = await c.page(o.w || W, o.h || H, URL0);
-  await p.eval(pilots + `document.body.innerHTML='<div id="L" style="position:fixed;inset:0"></div>'; finger(); window.COOP=${!!o.coop}; window.SPOTS=[[3,4,0],[5,7,0]];
+  await p.eval((o.real ? pilots.replace(/^window\.(request|cancel)AnimationFrame.*$/gm, "") : pilots) + `document.body.innerHTML='<div id="L" style="position:fixed;inset:0"></div>'; finger(); window.COOP=${!!o.coop}; window.SPOTS=[[3,4,0],[5,7,0]];
     const m = await import('/${file}.js'); window.T0 = Date.now()/1000 + 5;
     window.M = m.mount(L, { seed: ${o.seed}, t0: T0, me: 0, names: ['Siz','Raqib'], bot: true, coop: ${!!o.coop}, target: 200, now: () => Date.now()/1000, finish(){}, finishBot(){}, timeout(){} });
-    '${file}' === 'hoop' ? hoops(M) : M.debug?.game ? pilot('${file}', M, 0.8) : drive('${file}', M);`);
-  if (["hoop", "zombi", "plane", "race", "tank", "stack"].includes(file)) { // 3D sahna haqiqiy vaqtda tayyor bo'lib olsin
+    '${file}' === 'hoop' ? hoops(M) : '${file}' === 'pizza' ? (M.debug.game.state.gear.T = 3.6, pizzaiolo(M, { pace: 0.6, gap: 60 })) : M.debug?.game ? pilot('${file}', M, 0.8) : drive('${file}', M);`);
+  if (["pizza", "hoop", "zombi", "plane", "race", "tank", "stack"].includes(file)) { // 3D sahna haqiqiy vaqtda tayyor bo'lib olsin
     await new Promise((r) => setTimeout(r, 3500));
     await p.shot();
   }
-  while (await p.eval(`return Date.now() / 1000 < window.T0 + ${o.pre}`)) await p.tick(250);
-  await record(p, key, o.len);
+  while (await p.eval(`return Date.now() / 1000 < window.T0 + ${o.pre}`)) await (o.real ? new Promise((r) => setTimeout(r, 100)) : p.tick(250));
+  await (o.real ? film : record)(p, key, o.len);
   return p.errors;
 }
 

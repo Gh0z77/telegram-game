@@ -79,7 +79,7 @@ export function stage(K, { sky = ["#7fb8ff", "#dff0ff"], fog, fov = 60, sun = 2,
       s.scale.set(3.2, 0.8, 1);
       return s;
     },
-    render(dt) {
+    render(dt, show = () => renderer.render(scene, camera)) {
       parts.forEach((q, i) => {
         if (q.t >= q.life) return;
         q.t += dt;
@@ -89,7 +89,7 @@ export function stage(K, { sky = ["#7fb8ff", "#dff0ff"], fog, fov = 60, sun = 2,
         inst.setMatrixAt(i, m4.makeScale(s, s, s).setPosition(q.p));
       });
       inst.instanceMatrix.needsUpdate = true;
-      renderer.render(scene, camera);
+      show();
     },
     destroy() {
       ro.disconnect();

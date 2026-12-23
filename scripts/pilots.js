@@ -115,3 +115,29 @@ window.hoops = (m) => setInterval(async () => {
   await wait(500);
   window.busy = 0;
 }, 100);
+/** Pitsapaz: haqiqiy barmoq harakati bilan xamirdan mijozgacha. gap — harakatlar orasi (ms), stop() — to'xtash sharti. */
+window.pizzaiolo = async (m, { gap = 160, pace = 1, stop = () => false, log = [] } = {}) => {
+  const { K, game } = m.debug, { kit } = game, box = K.box;
+  box.setPointerCapture = () => {};
+  const ev = (t, [x, y]) => { const r = box.getBoundingClientRect(); (document.elementFromPoint(r.left + x, r.top + y) || box).dispatchEvent(new PointerEvent(t, { clientX: r.left + x, clientY: r.top + y, pointerId: 1, bubbles: true, buttons: t === "pointerup" ? 0 : 1 })); };
+  const path = async (f, ms) => { ms *= pace; ev("pointerdown", f(0)); for (let t = 16; t < ms; t += 16) { await wait(16); ev("pointermove", f(t / ms)); } ev("pointermove", f(1)); await wait(16); ev("pointerup", f(1)); };
+  const tap = (p) => path(() => p, 60), btn = async (a, i) => { const b = [...K.box.querySelectorAll(`.pz-bar [data-a=${a}]`)].find((x) => i === undefined || +x.dataset.i === i); if (b && !b.disabled) await touch(b); return !!b; };
+  const bin = async (k) => { const b = kit.bins.find((x) => x.k === k); await tap(kit.screen(b.x, 0.1, b.z)); await wait(gap); };
+  for (let n = 0; !stop(); ) {
+    const s = game.state, k = game.task(), cur = s.cur, at = game.spot;
+    if (k === "wait" || k === "show" || !(K.playing || s.day.on)) { await wait(50); continue; }
+    if (k === "dough") { let w = 0; for (let i = 0; i < 72; i++) if (cur.dough.r[i] < cur.dough.r[w]) w = i; const a = (w / 72) * 6.283, c = cur.r; await path((q) => at(Math.cos(a) * (0.1 + q * (c + 0.2)), Math.sin(a) * (0.1 + q * (c + 0.2))), 230); }
+    else if (["red", "white", "bbq"].includes(k)) { if (s.tool !== k) await bin(k); await path((q) => { const r = 0.05 + q * 1.13, a = q * 25; return at(Math.cos(a) * r, Math.sin(a) * r); }, 2300); }
+    else if (k === "cheese") { if (s.tool !== k) await bin(k); await path((q) => { const r = 0.95 * Math.sqrt(1 - Math.abs(1 - 2 * q)) + 0.1, a = q * 22; return at(Math.cos(a) * r, Math.sin(a) * r); }, 2400); }
+    else if (k === "bake") await btn("bake"), await wait(900);
+    else if (k === "oven") {
+      const i = s.oven.reduce((b, p, j) => (p && !p.busy && (b < 0 || p.done > s.oven[b].done) ? j : b), -1), p = s.oven[i], goal = { light: 0.82, mid: 1, crisp: 1.2 }[p.guest?.o.bake || "mid"];
+      if (p.done > goal - 0.02) { await btn("out", i); await wait(1500); } else { const q = kit.slotAt(i), [x, y] = kit.screen(q.x, 0.2, q.z + 1); await path((e) => [x - 34 + e * 68, y], 260); }
+    }
+    else if (k === "back" || k === "full") await btn(k === "full" ? "oven" : "make");
+    else if (k === "cut") { const a = game.guide(s.board)[0] + (s.board.rot || 0); await path((q) => at(Math.cos(a) * (-1.75 + 3.5 * q), Math.sin(a) * (-1.75 + 3.5 * q)), 420); }
+    else if (k === "bell") { await btn("bell"); log.push([+K.t.toFixed(1), s.money]); }
+    else { if (s.tool !== k) await bin(k); const i = n++, r = 0.25 + 0.75 * Math.sqrt(((i * 7) % 11) / 11); await tap(at(Math.cos(i * 2.4) * r, Math.sin(i * 2.4) * r)); }
+    await wait(gap);
+  }
+};

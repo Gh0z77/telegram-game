@@ -3,6 +3,7 @@ import { sfx } from "./sfx.js";
 
 // har video uchun 3 ta qadam — video vaqti bilan birga almashadi
 const STEPS = {
+  pizza: ["🫓 Xamirni barmoq bilan yoying", "🥄 Sousni o'zingiz surting, masalliq seping", "🔥 Pishiring, kesing va soting!"],
   hoop: ["👇 To'pni pastga torting", "🏀 Qo'yib yuboring — savatga uchadi", "🔥 Ketma-ket tushsa, ko'proq ochko"],
   zombi: ["🕹 Barmoqni sudrab yuring", "🔫 Qurol o'zi otadi", "💊 Dori va kuchli qurolni oling"],
   plane: ["🕹 Barmoqni sudrab uching", "⭕ Halqalar ichidan o'ting", "🚀 Ketma-ket 5 ta halqa — turbo"],

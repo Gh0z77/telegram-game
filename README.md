@@ -2,10 +2,11 @@
 
 Bitta loyiha: Vercel'ga deploy qilsangiz, **sayt ham, Telegram bot ham** birga ishga tushadi.
 
-**21 ta o'yin, har biri ikki xil — ⚔️ raqib bo'lib yoki 🤝 sherik bo'lib (jami 42 ta). Hammasida chat bor 💬.**
+**22 ta o'yin, har biri ikki xil — ⚔️ raqib bo'lib yoki 🤝 sherik bo'lib (jami 44 ta). Hammasida chat bor 💬.**
 
 | O'yin | ⚔️ Raqib bo'lib | 🤝 Sherik bo'lib |
 |---|---|---|
+| 🍕 3D Pitseriya | 150 soniyada kim ko'p pul topadi | 👨‍🍳 jami 300 ming so'm |
 | 🏀 3D Basketbol | 60 soniyada kim ko'p ochko | ⛹️ jami 70 ochko |
 | 🧟 3D Zombi | kim ko'p zombi | 🔦 yelkama-yelka, jami 220 ochko |
 | ✈️ 3D Samolyot | halqalardan kim ko'p o'tadi | 🛩️ jami 600 ochko |
@@ -24,11 +25,13 @@ Bitta loyiha: Vercel'ga deploy qilsangiz, **sayt ham, Telegram bot ham** birga i
 | ⚔️ Jang | duel | 🐉 birga Ajdarga qarshi |
 | 🃏 Juftlik | kim ko'p juft | 🧩 birga, cheklangan urinishda |
 
+**🍕 Mening pitseriyam (doimiy):** pitsa o'yinining uchinchi turi — «🏪 Mening pitseriyam». Bu yerda vaqt tugamaydi: har kuni yangi mijozlar keladi, topgan pulingizga yangi masalliq, pech va bezaklar sotib olasiz. Pul, kun va xaridlar **abadiy saqlanadi**: Telegram orqali kirganda — akkauntingizda (boshqa telefonda ham davom etadi), oddiy brauzerda — shu qurilmaning o'zida. Do'st bilan duelda topilgan pul ham shu hisobga tushadi.
+
 Jonli o'yinlarda (3D/2D) siz tugatib, natija kutayotganda **raqibingiz yoki sherigingizni kuzatib turasiz**: kamera uning mashinasi, tanki, minorasi yoki bazasiga o'tadi.
 
 **🎬 Video:** o'yinga kirishdan oldin ~10 soniyalik tushuntirish videosi chiqadi. «O'tkazib yuborish ⏭» bilan o'tkazsa, belgi qo'yib shu o'yin uchun butunlay o'chirsa bo'ladi. Qayta ko'rish — o'yin oynasidagi «🎬 Video».
 
-**🤖 Kompyuter bilan:** o'yin oynasida "Kompyuter bilan"ni tanlasangiz, do'st kutmasdan robotga qarshi yoki robot bilan bir jamoada o'ynaysiz (12 ta 3D/2D o'yinda). Bu mashq rejimi: natijasi reytingga yozilmaydi.
+**🤖 Kompyuter bilan:** o'yin oynasida "Kompyuter bilan"ni tanlasangiz, do'st kutmasdan robotga qarshi yoki robot bilan bir jamoada o'ynaysiz (13 ta 3D/2D o'yinda). Bu mashq rejimi: natijasi reytingga yozilmaydi.
 
 **🔊 Ovozlar:** portlash, o'q, dvigatel, tanga va boshqa ovozlar kodning o'zida yasaladi (fayl yuklanmaydi). Ovozni o'yin oynasining tepasidagi 🔈 tugmasi bilan o'chirasiz.
 
@@ -71,6 +74,7 @@ Keyin Vercel'da yana **Redeploy** qiling. Build logida `setup: Main Mini App →
 - **Bot, do'st bilan:** do'stingiz chatida `@botingiz` deb yozing → o'yinni tanlang → ikkalangiz «✅ Qo'shilish».
 - **Bot, guruhda:** botni guruhga qo'shing → `/play`.
 - **Boshqaruv:**
+  - pitseriya — xamirni markazdan chetga suring (tepaga siltasangiz havoga otiladi), sous idishini bosib barmoq bilan aylantirib surting, pishloqni seping, masalliqni bosib tashlang; pechda pitsani surib aylantiring, taxtada bir chetidan ikkinchisigacha chizib kesing;
   - poyga — strelkalar/WASD yoki ekrandagi tugmalar (telefonda gaz o'zi bosiladi), tormoz ■;
   - tanklar — strelkalar/WASD, Space — o'q (telefonda chapda joystik, o'ngda o'q tugmasi);
   - minora — Space yoki ekranga bosish; parkur — Space/↑ sakrash (ikki marta — qo'sh sakrash), ↓ tez tushish;
@@ -87,7 +91,7 @@ py scripts/dev.py
 
 Testlar:
 ```powershell
-$env:PYTHONIOENCODING="utf-8"; py test_games.py; py test_bot.py; node test_net.mjs
+$env:PYTHONIOENCODING="utf-8"; py test_games.py; py test_bot.py; node test_net.mjs; node test_pizza.mjs
 ```
 
 ## Fayllar
@@ -97,7 +101,7 @@ $env:PYTHONIOENCODING="utf-8"; py test_games.py; py test_bot.py; node test_net.m
 | `api/bot.py` | Telegram webhook — `/api/bot` |
 | `api/room.py` | Sayt API: xonalar, yurishlar, chat — `/api/room` |
 | `api/_store.py` | Upstash Redis (kompyuterda — oddiy xotira) |
-| `public/` | Sayt: `app.js` (lobbi, chat, Telegram kirish), `classic.js` (klassik o'yinlar taxtasi va animatsiyalari), `intro.js` (o'yin oldidan video, fayllari `video/`da), `net.js` (raqibni silliq ko'rsatish), 3D: `race.js`, `tank.js`, `stack.js`, `hoop.js`, `plane.js`, `zombi.js`; 2D: `base.js`, `runner.js`, `space.js`, `snake.js`, `slice.js`, `hop.js`; `kit.js`, `kit3.js` — yangi o'yinlarning umumiy qismi; `sfx.js` — ovozlar |
+| `public/` | Sayt: `app.js` (lobbi, chat, Telegram kirish), `classic.js` (klassik o'yinlar taxtasi va animatsiyalari), `intro.js` (o'yin oldidan video, fayllari `video/`da), `net.js` (raqibni silliq ko'rsatish), 3D: `pizza*.js` (pitseriya: `-sim` — qoidalar, `-3d` — sahna va fizika, `-pie` — pitsa, `-people` — mijozlar, `-shop` — do'kon va saqlash), `race.js`, `tank.js`, `stack.js`, `hoop.js`, `plane.js`, `zombi.js`; 2D: `base.js`, `runner.js`, `space.js`, `snake.js`, `slice.js`, `hop.js`; `kit.js`, `kit3.js` — yangi o'yinlarning umumiy qismi; `sfx.js` — ovozlar |
 | `public/vendor/pixelfx/` | [pixelfx](https://github.com/patch-gg/pixelfx) effektlari (MIT litsenziya, `LICENSE` va `NOTICE.md` ichida) |
 | `scripts/clips.mjs` | Tushuntirish videolarini qayta yozadi (Chrome va ffmpeg kerak): o'yin ko'rinishi o'zgarsa ishga tushiring |
 | `scripts/setup.mjs` | Deploy paytida botni ulaydi va bot nomini `public/config.json`ga yozadi (taklif havolalari uchun) |
@@ -106,5 +110,6 @@ $env:PYTHONIOENCODING="utf-8"; py test_games.py; py test_bot.py; node test_net.m
 - **Bepul limitlar:** jonli o'yinlar (3D/2D o'yinlar) sekundiga ~6 marta serverga murojaat qiladi. Upstash'ning bepul limiti oyiga taxminan 100–150 ta jonli o'yinga yetadi, oddiy o'yinlar va chatga undan ancha ko'p. Ko'proq kerak bo'lsa, Upstash tarifini oshirasiz.
 - **Kechikish:** raqibning mashinasi yoki kemasi ~0.2 soniya kechikib ko'rinadi (serverga so'rov orqali ishlaydi, WebSocket emas). Natijaga ta'sir qilmaydi: har kim o'z o'yinini o'zi hisoblaydi.
 - **Halollik:** jonli o'yinlarda natijani brauzer yuboradi, ya'ni dasturchi odam natijani soxtalashtirishi mumkin. Do'stlar o'rtasida o'ynash uchun bu yetarli.
+- **Pitseriya saqlanishi:** Telegram foydalanuvchisining puli va xaridlari Upstash'da `pizza:<id>` kalitida muddatsiz turadi (odam boshiga ~0.4 KB). Bazani o'chirsangiz, ular ham o'chadi.
 - **Reyting:** bot va saytdagi Telegram o'yinchilar bitta umumiy reytingda. Oddiy brauzerda ism bilan o'ynaganlar (mehmonlar) reytingga tushmaydi.
 - **Telegram kirish xavfsizligi:** server Telegram yuborgan `initData` imzosini `BOT_TOKEN` bilan tekshiradi — birovning akkauntidan o'ynab bo'lmaydi.

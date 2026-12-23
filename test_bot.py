@@ -77,6 +77,24 @@ assert room.handle({"op": "judge", "game": "baseco", "a": 1015, "b": 700})["winn
 assert room.handle({"op": "judge", "game": "tank", "a": None, "b": 40})["winners"] == [1]  # chiqib ketgan — eng yomon natija
 assert "Robot" not in json.dumps(room.handle({"op": "top"}))
 
+# doimiy pitseriya: mehmonniki telefonida, Telegram foydalanuvchisiniki serverda; eski nusxa yangisini bosib ketmaydi
+def pizza(save=None, **kw):
+    return room.handle({"op": "pizza", **({"save": save} if save is not None else {}), **(kw or {"tg": init_data(vali)})})
+
+
+cafe = {"v": 1, "money": 40, "total": 90, "day": 3, "up": {"oven": 1}, "ing": ["red"]}
+assert pizza({"total": 5}, sid="g" * 20) == {"guest": True} and pizza() == {"save": None}
+assert pizza(cafe) == {"save": cafe} and pizza() == {"save": cafe}
+assert pizza({**cafe, "total": 80}) == {"save": cafe} and pizza({**cafe, "money": 90, "up": {}}) == {"save": cafe}  # sotib olingan narsa yo'qolmaydi
+assert pizza({**cafe, "day": 4})["save"]["day"] == 4 and pizza()["save"]["day"] == 4
+for bad in ["x", [], {"total": "9", "money": 1, "day": 1}, {**cafe, "total": 999, "ing": ["z" * 3000]}]:
+    try:
+        pizza(bad)
+        raise SystemExit(f"yomon saqlash o'tib ketdi: {str(bad)[:40]}")
+    except room.Bad:
+        pass
+assert pizza()["save"]["total"] == 90
+
 bot.handle({"message": {"text": f"/start r{rid}", "chat": {"id": 2, "type": "private"}, "from": vali}})
 btn = calls[-1][1]["reply_markup"]["inline_keyboard"][0][0]
 assert btn["web_app"]["url"].endswith(f"/?room={rid}") and "Minora" in calls[-1][1]["text"]

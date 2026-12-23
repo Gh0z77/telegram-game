@@ -988,6 +988,8 @@ def timed(key, dim, name, emoji, rules, co_name, co_emoji, co_rules, unit, targe
 
 # yangi o'yinlar: public/<key>.js (max_time = o'yin vaqti + 20 s)
 TIMED = [
+    timed("pizza", "3D", "3D Pitseriya", "🍕", "Xamirni yoying, sousni o'zingiz surting, pishirib soting! 150 soniyada kim ko'p pul topadi?",
+          "Oshpazlar jamoasi", "👨‍🍳", "Ikkalangiz birga {} ming so'mlik pitsa soting!", " ming", 300, 170),
     timed("hoop", "3D", "3D Basketbol", "🏀", "To'pni torting va savatga oting! Toza tushsa 3 ochko, ketma-ket tushsa — olov 🔥",
           "Basket jamoasi", "⛹️", "Birgalikda 60 soniyada {} ochko to'plang!", " ochko", 70, 80),
     timed("zombi", "3D", "3D Zombi", "🧟", "Yuring, qurol o'zi otadi. 80 soniyada kim ko'p zombini yo'q qiladi?",

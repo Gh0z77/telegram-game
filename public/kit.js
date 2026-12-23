@@ -1,6 +1,6 @@
 // Jonli o'yinlarning umumiy qismi: sanoq, HUD, boshqaruv, vaqt, raqibni ko'rsatish, robot va natija.
 // O'yin moduli faqat o'z qoidasi va rasmini yozadi:
-//   run(el, ctx, { len, icon, hint, unit?, box?, stick?, angles?, steps? }, (K) => o'yin)
+//   run(el, ctx, { len, icon, hint, unit?, box?, stick?, angles?, steps?, hud? }, (K) => o'yin)   hud: false — yozuvlarni o'yinning o'zi chizadi
 //   o'yin = { step(dt, t), draw(dt, t), pose(), value(), bot?: { step(dt, t), pose(), value() }, extra?(), onExtra?(e), destroy?() }
 import { sfx } from "./sfx.js";
 import { player } from "./net.js";
@@ -81,7 +81,7 @@ export function run(el, ctx, o, make) {
   }
 
   const hud = document.createElement("div");
-  hud.className = "hud";
+  hud.className = o.hud === false ? "hud bare" : "hud";
   hud.innerHTML = `<div class="tl"></div><div class="tr"></div><div class="bottom kit"></div><div class="center"></div>
     <div class="lead"><i style="background:${COL[me]}"></i><i style="background:${COL[other]}"></i></div>
     <div class="stick" hidden><i></i></div><div class="kflash"></div><div class="kpop"></div>`;

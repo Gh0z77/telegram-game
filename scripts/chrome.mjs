@@ -44,6 +44,7 @@ export async function chrome() {
       await loaded;
       return {
         errors, s,
+        on: (method, f) => subs.push((m) => m.sessionId === sessionId && m.method === method && f(m.params)),
         async eval(code) {
           const r = await s("Runtime.evaluate", { expression: `(async()=>{${code}})()`, awaitPromise: true, returnByValue: true });
           if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
