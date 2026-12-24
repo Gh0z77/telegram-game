@@ -33,11 +33,19 @@ function summary(G, d) {
     <div class="pz-nums"><span>💰<b>${fmt(d.money)}</b><small>ming so'm</small></span><span>${G.icon}<b>${fmt(n)}</b><small>${G.unit}</small></span><span>⭐<b>${n ? (d.stars / n).toFixed(1) : "—"}</b><small>baho</small></span></div>`;
 }
 
+/** O'z biznesimda mijozlar sabri: o'yinchi tanlaydi, hamma do'konlar uchun bitta. */
+const CALM = [["⚡ Tez", 1], ["🙂 Oddiy", 1.6], ["🐢 Sabrli", 999]];
+export const patience = () => { try { return +localStorage.sabr || CALM[1][1]; } catch { return CALM[1][1]; } };
+
 /** Kun boshidagi oyna. o: { G, store, icons, start(), reload(), changed } */
 export function lobby(host, o) {
   const G = o.G, d = o.store.d, p = G.plan(d), box = el(`<div class="pz-panel pz-lobby">${summary(G, d)}
     <div class="pz-day"><b>${d.day}-kun · ${p.title}</b><small>${p.note}</small><small>🙋 ${p.list.length} ta ${G.client} · 🎯 ${fmt(p.goal)} ming so'm</small></div>
+    <div class="pz-calm" role="group" aria-label="Mijozlar sabri"><small>⏳ Mijozlar qancha kutadi?</small>${CALM.map(([t, v]) => `<button data-v="${v}">${t}</button>`).join("")}</div>
     <button class="primary" data-go>▶ ${G.open}</button><button class="soft" data-shop>🛒 Do'kon</button></div>`);
+  const calm = [...box.querySelectorAll("[data-v]")], mark = () => calm.forEach((b) => { b.ariaPressed = +b.dataset.v === patience(); b.classList.toggle("on", +b.dataset.v === patience()); });
+  calm.forEach((b) => (b.onclick = () => { try { localStorage.sabr = b.dataset.v; } catch { /* xotira yopiq — odatdagisi qoladi */ } sfx("click"); mark(); }));
+  mark();
   box.querySelector("[data-go]").onclick = () => { sfx("door"); box.remove(); o.start(); };
   box.querySelector("[data-shop]").onclick = () => { sfx("click"); box.remove(); shop(host, o, () => lobby(host, o)); };
   if (affordable(G, d)) box.querySelector("[data-shop]").classList.add("pz-new");

@@ -23,7 +23,7 @@ export const mount = (el, ctx) => run(el, ctx, { dim: 3, hud: false, len: ctx.ca
 
   const card = (o) => `<span class="kb-six">${o.want.map((k) => `<img src="${pics[k]}" alt="${ITEMS[k].name}">`).join("")}</span><small>${o.vip ? "⭐ " : ""}${o.price * (o.vip ? 2 : 1)} ming</small>`;
   const C = craft(K, ctx, {
-    S, biz: BIZ, len: LEN, hall: Y.hall, seats: SEATS.map((x) => x / HALL), door: [7.5, -7.5], wait: 78, botTime: [14, 21], parts: LABEL, says: SAYS, grumble: GRUMBLE, say: [undefined, 26], card,
+    S, biz: BIZ, hall: Y.hall, seats: SEATS.map((x) => x / HALL), door: [7.5, -7.5], wait: 110, botTime: [14, 21], parts: LABEL, says: SAYS, grumble: GRUMBLE, say: [undefined, 26], card,
     head: (g) => { g.man.head.getWorldPosition(v); return S.screen(v.x, v.y + 0.3, v.z); },
     open: () => { heat = 0.55; fresh(); Object.assign(S.goal, VIEW()); }, close: () => { press = null; [...all].forEach(toss); Object.assign(S.goal, LOBBY); },
     snap: () => [+heat.toFixed(1), grill.map((s) => (s ? [s.items.map((k) => KEYS.indexOf(k)).join(""), +s.mean.toFixed(1)] : 0))],
@@ -310,7 +310,7 @@ export const mount = (el, ctx) => run(el, ctx, { dim: 3, hud: false, len: ctx.ca
       const live = C.live() || (!own && K.t < 0), P = Y.prep.position;
       P.set(C.flat ? 4.1 : 0, 0, C.flat ? -2.3 : 0);
       Y.cat.position.set(C.flat ? 1.95 : -1.4, -0.6 + Y.cat.up * 1.15 + Math.abs(Math.sin(Y.cat.hop * PI * 3)) * 0.16, C.flat ? 0.3 : 2.3);
-      Object.assign(S.ins, live ? { top: C.flat ? 46 : 148, bottom: 4, left: C.flat ? 150 : 0 } : { top: 60, bottom: 14, left: 0 });
+      Object.assign(S.ins, live ? { top: C.flat ? 46 : 148, bottom: 4, left: C.flat ? 150 : 0 } : C.rest);
       Y.melon.visible = !C.flat;
       if (live && !(own && !C.day.on)) { Object.assign(S.goal, VIEW()); if (!own) fresh(); }
       if (press && (!live || (!own && K.done))) { if (press.mode === "six") back(press.six, press.from); if (held) S.scene.remove(held); held = null; press = null; Y.cat.want = 0; }

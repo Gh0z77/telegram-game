@@ -1,6 +1,6 @@
 // 🧟 3D Zombi: bir barmoq yuradi, ikkinchisi nishonga olib otadi. O'q tugasa — qo'lda o'qlanadi. Yiqilsangiz, 3 soniyada qaytasiz.
 // Har o'yinchining zombilari o'zida; sherik rejimida sherikning o'qlari ham sizning zombilaringizga tegadi.
-import { run, clamp, turnTo } from "./kit.js";
+import { run, clamp, turnTo, heat } from "./kit.js";
 import { stage, THREE } from "./kit3.js";
 import { sfx } from "./sfx.js";
 
@@ -114,7 +114,7 @@ export const mount = (el, ctx) => run(el, ctx, {
   let nextZ = 0.5, idz = 0;
   function spawn(t) {
     if (zs.length >= MAX) return;
-    const a = R() * 6.283, k = R() < Math.min(0.09, t * 0.0016) ? 2 : R() < 0.1 + t * 0.004 ? 1 : 0;
+    const h = heat(t, K.len), a = R() * 6.283, k = R() < Math.min(0.09, h * 0.13) ? 2 : R() < 0.1 + h * 0.32 ? 1 : 0;
     zs.push({ id: idz++, x: Math.cos(a) * SIZE, z: Math.sin(a) * SIZE, h: 0, k, hp: KIND[k].hp, hurt: 0, up: 0, ph: R() * 6 });
   }
 
@@ -178,7 +178,7 @@ export const mount = (el, ctx) => run(el, ctx, {
   let botT = 0, botAcc = 0, bd = [0, 0];
   function world(dt, t) {
     // to'lqin vaqt o'tishi bilan zichlashadi
-    if (t > nextZ) { spawn(t); nextZ = t + Math.max(0.28, 1.15 - t * 0.0125); }
+    if (t > nextZ) { spawn(t); nextZ = t + 1.15 - heat(t, K.len) * 0.75; }
     for (const q of zs) {
       q.up = Math.min(1, q.up + dt * 1.6);
       q.hurt -= dt;
@@ -299,7 +299,7 @@ export const mount = (el, ctx) => run(el, ctx, {
         if (K.coop) mateFire(dt);
         else {
           mate.h = turnTo(mate.h, Math.atan2(bd[0], bd[1]), dt * 8);
-          if ((botAcc += dt * (0.36 + t * 0.008) * (0.6 + Math.random() * 0.8)) >= 1) { botAcc--; mate.pts += Math.random() < 0.06 ? 6 : Math.random() < 0.25 ? 2 : 1; mate.flash = 0.08; }
+          if ((botAcc += dt * (0.36 + heat(t, K.len) * 0.55) * (0.6 + Math.random() * 0.8)) >= 1) { botAcc--; mate.pts += Math.random() < 0.06 ? 6 : Math.random() < 0.25 ? 2 : 1; mate.flash = 0.08; }
           else mate.flash -= dt;
         }
       },

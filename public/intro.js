@@ -4,6 +4,10 @@ import { sfx } from "./sfx.js";
 // har video uchun 3 ta qadam — video vaqti bilan birga almashadi
 const STEPS = {
   pizza: ["🫓 Xamirni barmoq bilan yoying", "🥄 Sousni surting, pishloqni silkitib seping", "🔥 Pechga o'zingiz suring, kesing va soting!"],
+  burger: ["👇 Qiymani plitada bosib yassilang, ag'daring", "🎯 Qatlamlarni chekdagi tartibda aniq tashlang", "🍔 Sous chizing, yoping va mijozga bering"],
+  osh: ["🔥 O'tin tashlang, go'sht va sabzini aralashtirib qovuring", "🍚 Suv quying, guruchni tekis yoyib, qopqoqni yoping", "🍽️ Oshni laganga suzing va mijozga bering"],
+  magazin: ["🔦 Tovarni skaner ustida suring — bip!", "⚖️ Mevani torting, og'irini xalta tagiga soling", "💵 Qaytimni sanab bering, xaltani uzating"],
+  hotel: ["🗑️ Axlatni chelakka oting, polni changyutgichda tozalang", "🤚 Toza choyshabni barmoq bilan silab tekislang", "🔑 So'ralgan narsalarni qo'ying va kalitni bering"],
   kabob: ["🍢 Buyurtmaga qarab sixga tering, tuzlang", "🔥 Mangalga qo'ying, cho'g'ni yelping", "🔄 Aylantirib pishiring va mijozga bering"],
   moyka: ["💦 Suv bilan loyni yuving, mashinani aylantiring", "🧽 Ko'pik sepib, gubka bilan ishqalang", "🔑 Yaltirasa — kalitni egasiga uzating"],
   kulol: ["🤲 Loyni charxga qo'ying, chiziq bo'ylab shakl bering", "🎨 Aylanayotgan idishni bo'yab, gul soling", "🔥 Sirga botiring, xumdonda pishirib soting"],

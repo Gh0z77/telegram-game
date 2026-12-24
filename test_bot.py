@@ -23,21 +23,39 @@ assert calls[-1][0] == "answerInlineQuery" and len(calls[-1][1]["results"]) == l
 
 msg = {"chat": chat, "message_id": 7}
 cb = lambda u, d: bot.handle({"callback_query": {"id": "c", "from": u, "data": d, "message": msg}})  # noqa: E731
-cb(ali, "j:xo"); cb(vali, "j:xo")
-assert "NAVBAT" in calls[-1][1]["text"], calls[-1]
-cb(vali, "00"); assert calls[-2][1]["text"].startswith("⏳")  # navbat Alida
+chips = lambda: [b["text"] for b in calls[-1][1]["reply_markup"]["inline_keyboard"][1]]  # noqa: E731
+cb(ali, "j:xo")
+assert chips()[1].endswith(": 3"), chips()
+cb(vali, "l:xo:-1"); assert chips()[1].endswith(": 1")
+cb(vali, "l:xo:-1"); assert chips()[1].endswith(": 1")  # chegaradan chiqmaydi
+cb(vali, "j:xo")
+cb(ali, "l:xo:1"); assert bot.db.load("tg:-100:7").length == 1  # boshlangan o'yinda o'zgarmaydi
+cb(vali, "00"); assert calls[-2][1]["text"].startswith("⏳")
 for u, d in [(ali, "00"), (vali, "10"), (ali, "01"), (vali, "11"), (ali, "02")]:
     cb(u, d)
 assert "Ali" in calls[-1][1]["text"] and "g'olib" in calls[-1][1]["text"]
 assert "Ali" in bot.top_text() and "1</b> g'alaba" in bot.top_text()
 cb({"id": 3, "first_name": "X"}, "again"); assert calls[-1][1]["show_alert"]  # begona odam
 
-# juftlik: mos kelmagan ikki karta keyingi yurishni kutmasdan o'zi yopiladi
+# bir necha raund: yutgan taxta bir oz ko'rinib turadi, keyin yangi raund ochiladi
 bot.time = type("T", (), {"sleep": staticmethod(lambda s: None)})
+msg["message_id"] = 9
+cb(ali, "j:xo"); cb(vali, "j:xo")
+for u, d in [(ali, "00"), (vali, "10"), (ali, "01"), (vali, "11")]:
+    cb(u, d)
+n = len(calls)
+cb(ali, "02")
+end, new = [d for m, d in calls[n:] if m == "editMessageText"]
+assert "1-raund" in end["text"] and "Raund 2/3" in new["text"] and "1 : 0" in new["text"]
+assert all(b["callback_data"] == "-" for row in end["reply_markup"]["inline_keyboard"] for b in row)
+cb(ali, "-")  # eski taxtaning tugmasi hech narsa qilmaydi
+assert bot.db.load("tg:-100:9").rnd == 1
+
+# juftlik: mos kelmagan ikki karta keyingi yurishni kutmasdan o'zi yopiladi
 msg["message_id"] = 8
 cb(ali, "j:memvs"); cb(vali, "j:memvs")
 cards = bot.db.load("tg:-100:8").cards
-b = next(k for k in range(1, 16) if cards[k] != cards[0])
+b = next(k for k in range(1, 20) if cards[k] != cards[0])
 n = len(calls)
 cb(ali, "m0"); cb(ali, f"m{b}")
 shown = [sum(x["text"] != "❔" for row in d["reply_markup"]["inline_keyboard"] for x in row)
@@ -71,11 +89,38 @@ top = {t["name"]: t for t in room.handle({"op": "top"})["top"]}
 assert top["Vali"]["w"] == 1 and "Mehmon" not in top  # botdagi Vali bilan bitta hisob, mehmon reytingga tushmaydi
 
 # kompyuter bilan mashq: natija o'yin qoidasi bilan, reytingga yozilmaydi
-j = room.handle({"op": "judge", "game": "race", "a": 80, "b": 95.5, "name": "Ali"})
+j = room.handle({"op": "judge", "game": "race", "len": 3, "a": 80, "b": 95.5, "name": "Ali"})
 assert j["winners"] == [0] and "Robot" in j["text"]
-assert room.handle({"op": "judge", "game": "baseco", "a": 1015, "b": 700})["winners"] == []
+assert room.handle({"op": "judge", "game": "baseco", "len": 10, "a": 1015, "b": 700})["winners"] == []
+assert room.handle({"op": "judge", "game": "baseco", "len": 10, "a": 1015, "b": 1001})["winners"] == [0, 1]
 assert room.handle({"op": "judge", "game": "tank", "a": None, "b": 40})["winners"] == [1]  # chiqib ketgan — eng yomon natija
 assert "Robot" not in json.dumps(room.handle({"op": "top"}))
+
+# uzunlik: o'yinchi tanlaydi, begona qiymat — odatdagisi; ro'yxatda jamoa maqsadi har uzunlik uchun
+info = {g["key"]: g for g in room.handle({"op": "list"})["games"]}
+assert all(len(g["goals"]) == len(g["len"][2]) and g["len"] == info[g["pair"]]["len"] for g in info.values())
+A, B = {"sid": "a" * 20, "name": "Ali"}, {"sid": "b" * 20, "name": "Vali"}
+s = room.handle({"op": "create", "game": "spaceco", "len": 7, **A})
+assert s["len"] == 7 and room.handle({"op": "create", "game": "spaceco", "len": 999, **A})["len"] == 3
+rid2 = s["room"]
+s = room.handle({"op": "join", "room": rid2, "data": "j:spaceco", **B})
+assert s["live"]["target"] == info["spaceco"]["goals"][info["spaceco"]["len"][2].index(7)]
+
+# jonli o'yin so'rovi: birinchisidan keyin hammasi bazaga bitta murojaatda; "quiet" bo'lsa chat o'qilmaydi
+seen = []
+pipe = room.db.pipe
+room.db.pipe = lambda *c: seen.append([x[0] for x in c]) or pipe(*c)
+poll = lambda who, v, **kw: room.handle({"op": "state", "room": rid2, "rt": {"v": v}, **who, **kw})  # noqa: E731
+poll(A, 1); poll(B, 2)
+room.handle({"op": "chat", "room": rid2, "text": "salom", **A})
+seen.clear()
+s = poll(A, 3, quiet=True)
+assert seen == [["MGET", "SET"]] and s["rt"][1]["v"] == 2 and s["chat"] == [], (seen, s["rt"])
+s = poll(B, 4)
+assert s["rt"][0]["v"] == 3 and [m["t"] for m in s["chat"]] == ["salom"]
+s = poll({"sid": "z" * 20}, 666)  # begona odam holatni ko'radi, lekin o'zinikini yoza olmaydi
+assert s["me"] is None and len(s["rt"]) == 0 and f"rt:{rid2}:{room.pid_of('z' * 20)}" not in room.db.MEM and sum(k.startswith(f"rt:{rid2}:") for k in room.db.MEM) == 2
+room.db.pipe = pipe
 
 # doimiy pitseriya: mehmonniki telefonida, Telegram foydalanuvchisiniki serverda; eski nusxa yangisini bosib ketmaydi
 def pizza(save=None, **kw):

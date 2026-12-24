@@ -6,8 +6,9 @@ import * as spark from "./vendor/pixelfx/fx/impacts/hit-spark.js";
 import * as burst from "./vendor/pixelfx/fx/pickups/collect-burst.js";
 import { sfx } from "./sfx.js";
 import { player } from "./net.js";
+import { clock, heat } from "./kit.js";
 
-const W = 180, H = 320, LEN = 60;
+const W = 180, H = 320, BACK = 5; // BACK — kema yo'q bo'lsa, yangisi shuncha soniyada keladi
 const SHIP = ["....a....", "...aba...", "...aba...", "..aabaa..", ".aaacaaa.", "aaacccaaa", "aa.c.c.aa", "a..d.d..a"];
 const SHIP_PAL = [
   { a: "#ff3b5c", b: "#9ff3ff", c: "#7a1030", d: "#ffb02e" },
@@ -64,22 +65,21 @@ function nebula(R) {
 }
 
 export function mount(el, ctx) {
-  const R = rng(ctx.seed);
+  const R = rng(ctx.seed), LEN = (ctx.len || 1) * 60;
   const me = ctx.me, other = 1 - me;
 
-  // asteroidlar jadvali (60 soniya)
+  // asteroidlar jadvali: butun o'yin uchun oldindan
   const rocks = [];
   for (let t = 0.8, id = 0; t < LEN - 1.5; id++) {
-    const gold = R() < 0.07, r = gold ? 4 : 3 + Math.floor(R() * 7);
-    const a = { id, t, r, gold, x: 12 + R() * (W - 24), vy: (gold ? 75 : 20 + R() * 26) + t * 0.55, wob: R() * 2, wa: R() * 12,
+    const h = heat(t, LEN), gold = R() < 0.07, r = gold ? 4 : 3 + Math.floor(R() * 7);
+    const a = { id, t, r, gold, x: 12 + R() * (W - 24), vy: (gold ? 75 : 20 + R() * 26) + h * 33, wob: R() * 2, wa: R() * 12,
       hp: r > 7 ? 3 : r > 4 ? 2 : 1, pts: gold ? 50 : r > 7 ? 30 : r > 4 ? 20 : 10 };
-    a.img = rockSprite(a, R);
     rocks.push(a);
-    t += Math.max(0.25, 0.9 - t * 0.012) * (0.6 + R() * 0.8);
+    t += (0.9 - h * 0.55) * (0.6 + R() * 0.8);
   }
   const stars = Array.from({ length: 70 }, () => [R() * W, R() * H, 1 + Math.floor(R() * 3)]);
   // bonuslar ham urug'dan: qalqon (bitta zarbani yutadi) va 3x o'q (7 soniya). Har o'yinchida o'z nusxasi.
-  const powers = [10, 22, 34, 46].map((t, i) => ({ t, kind: i % 2 ? "dbl" : "shield", x: 20 + R() * (W - 40), y: -9, got: false }));
+  const powers = Array.from({ length: Math.floor((LEN - 3) / 12) }, (_, i) => ({ t: 10 + i * 12, kind: i % 2 ? "dbl" : "shield", x: 20 + R() * (W - 40), y: -9, got: false }));
   const neb = nebula(R);
   const ships = SHIP_PAL.map((p) => sprite(SHIP, p));
 
@@ -208,6 +208,14 @@ export function mount(el, ctx) {
     } else sfx(dead ? "boom" : "crash", { vol: 0.4, pan: pan(s.x) });
   }
 
+  /** Kema yo'q bo'ldi: BACK soniyadan keyin 3 jon bilan qaytadi, o'yin oxirigacha davom etadi. */
+  function rebuild(s, t) {
+    s.back ??= t + BACK;
+    if (t < s.back || t > LEN - 1) return;
+    Object.assign(s, { lives: 3, inv: 3, back: null, x: W / 2, y: H - 40 });
+    if (s === ship) { Object.assign(ship, { heat: 0, jam: 0, dbl: 0 }); pointer = null; texts.push({ x: W / 2, y: H - 60, s: "YANGI KEMA!", age: 0, c: "#2ee59d", big: true }); sfx("upgrade"); }
+  }
+
   function finish() {
     if (done) return;
     done = true;
@@ -220,7 +228,8 @@ export function mount(el, ctx) {
     bot.inv -= dt;
     for (const b of bot.bullets) b.y -= 230 * dt;
     while (bot.bullets.length && bot.bullets[0].y < -6) bot.bullets.shift();
-    if (!bot.done && t >= 0 && (t >= LEN || bot.lives <= 0)) { bot.done = true; ctx.finishBot?.(bot.score); }
+    if (bot.lives <= 0 && !over) rebuild(bot, t);
+    if (!bot.done && t >= LEN) { bot.done = true; ctx.finishBot?.(bot.score); }
     if (!playing) return;
     if ((bot.aimT -= dt) <= 0) {
       bot.aimT = 0.35 + Math.random() * 0.3; // odamdek sekinroq o'ylaydi
@@ -267,8 +276,9 @@ export function mount(el, ctx) {
         sfx("laser", { vol: 0.22, pan: pan(ship.x) });
       }
       trail(ship.x, ship.y);
-    } else if (t >= LEN || ship.lives <= 0) finish();
-    if (done && !over && !sentTimeout && ctx.now() > ctx.t0 + 75) { sentTimeout = true; ctx.timeout(); }
+    } else if (t >= LEN) finish();
+    else if (ship.lives <= 0 && !over) rebuild(ship, t);
+    if (done && !over && !sentTimeout && t > LEN + 25) { sentTimeout = true; ctx.timeout(); }
 
     ship.inv -= dt;
     for (const b of bullets) { b.y -= 230 * dt; b.x += b.vx * dt; }
@@ -353,7 +363,7 @@ export function mount(el, ctx) {
       g.strokeStyle = col; g.lineWidth = 1; g.strokeRect(x - 3.5, y - 3.5, 8, 8);
       g.fillStyle = col; g.font = "bold 7px monospace"; g.textAlign = "center"; g.fillText(p.kind === "shield" ? "S" : "3", x + 0.5, y + 3);
     }
-    for (const a of rocks) if (alive(a, t)) { const [x, y] = posOf(a, t); g.drawImage(a.img, Math.round(x - a.r - 1), Math.round(y - a.r - 1)); }
+    for (const a of rocks) if (alive(a, t)) { const [x, y] = posOf(a, t); g.drawImage(a.img ||= rockSprite(a, rng(a.id * 7919 + 1)), Math.round(x - a.r - 1), Math.round(y - a.r - 1)); }
     g.fillStyle = "#ffe26b";
     for (const b of bullets) g.fillRect(Math.round(b.x), Math.round(b.y), 1, 3);
     g.fillStyle = "#9fe8ff";
@@ -406,7 +416,7 @@ export function mount(el, ctx) {
     box.style.transform = shake > 0.3 ? `translate(${((Math.random() - 0.5) * shake).toFixed(1)}px,${((Math.random() - 0.5) * shake).toFixed(1)}px)` : "";
 
     const hearts = "❤️".repeat(Math.max(0, ship.lives)) + "🖤".repeat(3 - Math.max(0, ship.lives));
-    tl.textContent = `${hearts}${ship.shield ? " 🛡" : ""}${ship.dbl > 0 ? " ⚡" : ""}  ${Math.max(0, Math.ceil(LEN - Math.max(0, t)))}s`;
+    tl.textContent = `${hearts}${ship.shield ? " 🛡" : ""}${ship.dbl > 0 ? " ⚡" : ""}  ${clock(Math.max(0, Math.ceil(LEN - Math.max(0, t))))}`;
     gun.style.setProperty("--k", ship.jam > 0 ? ship.jam / JAM : ship.heat);
     gun.style.setProperty("--c", ship.jam > 0 || ship.heat > 0.7 ? "#ff5a3c" : "#5fd3ff");
     pad.hidden = t < -3 || done;
@@ -414,7 +424,7 @@ export function mount(el, ctx) {
     const watching = done && !over && opp.seen && opp.lives > 0 && t < LEN && performance.now() - doneAt > 2500;
     const label = watching ? `👀 ${ctx.coop ? "Sherigingizni" : "Raqibni"} kuzatyapsiz\nNatijani kutamiz...` : "";
     if (bottom.textContent !== label) { bottom.textContent = label; bottom.style.display = label ? "" : "none"; }
-    const count = over || watching ? "" : t < -3 ? "Tayyorlaning..." : t < 0 ? String(Math.ceil(-t)) : t < 1 ? "GO!" : done ? (ship.lives > 0 ? "⏱ Vaqt tugadi!" : "💥 Kema yo'q bo'ldi") + "\nNatijani kutamiz..." : "";
+    const count = over || watching ? "" : t < -3 ? "Tayyorlaning..." : t < 0 ? String(Math.ceil(-t)) : t < 1 ? "GO!" : done ? "⏱ Vaqt tugadi!\nNatijani kutamiz..." : ship.lives <= 0 && ship.back ? `💥 Kema yo'q bo'ldi\nYangisi: ${Math.max(1, Math.ceil(ship.back - t))}` : "";
     if (count !== lastCount) {
       center.textContent = count;
       center.className = `center pop${count.length > 4 ? " small" : ""}`;

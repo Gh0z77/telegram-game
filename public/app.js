@@ -33,15 +33,23 @@ function loading(text) {
 }
 
 let games = {}, S = null, room = null, chatAfter = 0, pollT = 0, live = null, liveSeed = 0, offset = 0, bestRtt = Infinity, busy = false;
-let table = null, rec = null, doneMsg = "", goneAt = 0, fails = 0;
+let table = null, rec = null, doneMsg = "", goneAt = 0, fails = 0, chatAt = 0;
+
+const again = () => new Promise((r) => setTimeout(r, 400));
+/** O'yin fayli; yuklanmasa, bir marta qayta uriniladi. */
+const load = (f) => import(`./${f}.js`).catch(() => again().then(() => import(`./${f}.js?2`)));
 
 async function api(op, body = {}) {
-  const t0 = Date.now();
-  const r = await fetch("/api/room", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ op, sid, tg: initData, name: nameInput.value.trim(), ...body }),
-  });
+  let t0 = 0;
+  const post = () => {
+    t0 = Date.now();
+    return fetch("/api/room", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ op, sid, tg: initData, name: nameInput.value.trim(), ...body }),
+    });
+  };
+  const r = await post().catch(() => again().then(post)); // telefonda internet bir lahza uzilsa — o'zi qayta so'raydi
   const s = await r.json(), rtt = Date.now() - t0;
   // server soati: eng tez kelgan javobdan olamiz. Har javobda qayta hisoblansa, jonli o'yinlarda vaqt oldinga-orqaga sakraydi
   if (s.now && rtt < bestRtt - 5) {
@@ -90,31 +98,46 @@ document.querySelectorAll("#who button").forEach((b) => (b.onclick = (e) => {
   sfx("click");
 }));
 
+/** O'yin uzunligi (daqiqa, raund, aylana...): o'yinchi tanlaydi, telefon keyingi safar uchun eslab qoladi. g.len = [nomi, birligi, variantlar, odatdagisi] */
+const lenOf = (g) => { const n = +localStorage[`len:${g.key}`]; return g.len[2].includes(n) ? n : g.len[3]; };
+/** Qoida matni: "{}" o'rniga shu uzunlikdagi jamoa maqsadi qo'yiladi. */
+const rulesOf = (g, n) => g.rules.replace("{}", g.goals[g.len[2].indexOf(n)]);
+
 /** Maydoni bo'yiga cho'zilgan o'yinlar: telefonda ularga ko'proq joy beriladi (barmoq bilan bosish oson bo'lsin). */
 const tall = (g) => !!(g.own || games[g.pair].own || ["base", "space", "hop"].includes(g.file));
 
 /** Rejim tanlanguncha yoki video ko'rilguncha o'yin fayllari yuklanib turadi. */
-const warm = (g) => g.live && import(`./${g.file}.js`).catch(() => {});
+const warm = (g) => g.live && load(g.file).catch(() => {});
 
 function pickMode(g) {
   if (!vsBot && needName()) return;
   sfx("click");
   warm(g);
   haptic();
-  const pair = games[g.pair];
+  const pair = games[g.pair], [title, unit, opts] = g.len, chips = $("#len .chips");
+  let len = lenOf(g);
+  const pick = (n) => {
+    localStorage[`len:${g.key}`] = len = n;
+    $("#len b").textContent = `${n} ${unit}`;
+    [...chips.children].forEach((b, i) => { b.classList.toggle("on", opts[i] === n); b.ariaPressed = opts[i] === n; });
+    $("#opt-pvp small").textContent = rulesOf(g, n);
+    $("#opt-coop small").textContent = rulesOf(pair, n);
+  };
+  $("#len-t").textContent = title;
+  chips.replaceChildren(...opts.map((n) => Object.assign(document.createElement("button"), { type: "button", textContent: n, onclick: () => { sfx("click"); haptic(); pick(n); } })));
+  pick(len);
   $("#mode-ico").textContent = g.emoji;
   $("#mode-name").textContent = g.name;
   for (const [id, x] of [["#opt-pvp", g], ["#opt-coop", pair]]) {
     const o = $(id);
     o.querySelector("b").textContent = `${x.emoji} ${x.name}`;
-    o.querySelector("small").textContent = x.rules;
     o.onclick = async (e) => {
       e.preventDefault();
       sfx("click");
       const bot = vsBot && g.live;
       $("#mode").close();
-      await intro(x);
-      bot ? startSolo(x.key) : create(x.key);
+      await intro({ ...x, rules: rulesOf(x, len) });
+      bot ? startSolo(x.key, false, len) : create(x.key, len);
     };
   }
   $("#opt-own").hidden = !g.own; // o'z biznesim: raqibsiz, istagan payt davom ettiriladi
@@ -174,13 +197,13 @@ function needName() {
   return true;
 }
 
-async function create(key) {
+async function create(key, len) {
   if (needName() || busy) return;
   busy = true;
   haptic();
   showRoom("Xona ochilmoqda...");
   try {
-    const s = await api("create", { game: key });
+    const s = await api("create", { game: key, len });
     if (s.error) leave();
     enter(s);
   } catch {
@@ -241,25 +264,28 @@ function leave() {
 async function poll() {
   clearTimeout(pollT);
   if (!room) return;
+  const t0 = Date.now(), quiet = !!live && t0 - chatAt < 1200; // jonli o'yinda chat har so'rovda emas, ~1 soniyada bir marta o'qiladi
+  if (!quiet) chatAt = t0;
   try {
-    apply(await api("state", { room, after: chatAfter, rt: live ? { ...live.rt, tr: rec?.track } : undefined }));
+    apply(await api("state", { room, after: chatAfter, quiet, rt: live ? { ...live.rt, tr: rec?.track } : undefined }));
     fails = 0;
   } catch {
     if (++fails === 3) toast("📡 Internet uzildi — qayta ulanmoqda...");
   }
   clearTimeout(pollT);
   // raqib yurishini kutayotganda tez-tez, o'z navbatimda va lobbida kamroq so'raymiz
-  pollT = setTimeout(poll, live?.fast ? (S?.over ? 1000 : 160) : S?.ready && !S.over && S.turn !== S.me ? 500 : 1200);
+  const every = live?.fast ? (S?.over ? 1200 : live.calm ? 600 : 300) : S?.ready && !S.over && S.turn !== S.me ? 500 : 1200;
+  pollT = setTimeout(poll, live?.fast ? Math.max(40, every - (Date.now() - t0)) : every);
 }
 
-async function act(data) {
+async function act(data, len = S?.len) {
   haptic();
   const op = data.startsWith("j:") ? "join" : data === "again" ? "again" : "move";
   if (op === "join") {
     if (needName()) return;
     const r = room, g = games[data.slice(2)];
     warm(g);
-    await intro(g);
+    await intro({ ...g, rules: rulesOf(g, len) });
     if (room !== r || (S?.me ?? null) !== null) return; // video paytida chiqib ketgan yoki allaqachon qo'shilgan
   }
   try {
@@ -282,7 +308,7 @@ function apply(s) {
   const g = games[s.game];
   if ($("#title").dataset.k !== s.game) {
     $("#title").dataset.k = s.game;
-    $("#title").innerHTML = `${g.emoji} ${g.name}<small>${g.coop ? "Sherik bo'lib" : "Raqib bo'lib"}</small>`;
+    $("#title").innerHTML = `${g.emoji} ${g.name}<small>${g.coop ? "Sherik bo'lib" : "Raqib bo'lib"} · ${s.len} ${g.len[1]}</small>`;
     $("#lobby b").textContent = g.coop ? "Sherik kutilmoqda" : "Raqib kutilmoqda";
   }
   // startapp — Telegram o'yinni darrov ochadi; Main Mini App yoqilmagan bo'lsa, start — avval botga
@@ -355,7 +381,7 @@ async function mount(s) {
   liveLoading = true;
   loading(games[s.game].dim === "3D" ? "3D o'yin yuklanmoqda..." : "O'yin yuklanmoqda...");
   let mod;
-  try { mod = await import(`./${games[s.game].file}.js`); } catch {
+  try { mod = await load(games[s.game].file); } catch {
     return toast("O'yinni yuklab bo'lmadi — internetni tekshiring");
   } finally { liveLoading = false; loading(false); }
   if (liveSeed !== s.live.seed || !room) return;
@@ -367,7 +393,8 @@ async function mount(s) {
     me: s.me,
     names: S.players.map((n) => new DOMParser().parseFromString(n, "text/html").body.textContent),
     coop: games[s.game].coop,
-    target: games[s.game].target,
+    len: s.len,
+    target: s.live.target,
     now: serverNow,
     finish: (v) => { goneAt = Date.now() + 4000; act(doneMsg = `done:${v}`); },
     timeout: () => act("timeout"),
@@ -454,12 +481,12 @@ function confetti() {
 // ── kompyuter bilan mashq: server xonasisiz, robot o'yin modulining ichida yashaydi ──
 let solo = null;
 
-/** own — "O'z biznesim": robotsiz va vaqtsiz, hammasi saqlanadi. */
-async function startSolo(key, own) {
+/** own — "O'z biznesim": robotsiz va vaqtsiz, hammasi saqlanadi. len — tanlangan uzunlik. */
+async function startSolo(key, own, len) {
   stopSolo();
   unmount();
   const g = games[key];
-  solo = { key, res: [undefined, undefined], judged: false, tick: 0 };
+  solo = { key, len, res: [undefined, undefined], judged: false, tick: 0 };
   const my = solo;
   room = null;
   const name = isTg ? $("#tgname").textContent : nameInput.value.trim();
@@ -471,12 +498,12 @@ async function startSolo(key, own) {
     $("#room").className = `live-game playing solo${tall(g) ? " tall" : ""}`;
     $("#lobby").hidden = true;
     clearBoard();
-    $("#title").innerHTML = own ? `🏪 ${g.own[0]}` : `${g.emoji} ${g.name}<small>🤖 Kompyuter bilan · ${g.coop ? "sherik" : "raqib"}</small>`;
+    $("#title").innerHTML = own ? `🏪 ${g.own[0]}` : `${g.emoji} ${g.name}<small>🤖 ${g.coop ? "Robot sherik" : "Robot raqib"} · ${len} ${g.len[1]}</small>`;
   });
   tg?.BackButton?.show();
   loading(g.dim === "3D" ? "3D o'yin yuklanmoqda..." : "O'yin yuklanmoqda...");
   let mod;
-  try { mod = await import(`./${g.file}.js`); } catch {
+  try { mod = await load(g.file); } catch {
     loading(false);
     return toast("O'yinni yuklab bo'lmadi — internetni tekshiring");
   }
@@ -495,7 +522,8 @@ async function startSolo(key, own) {
     me: 0,
     names: S.players,
     coop: g.coop,
-    target: g.target,
+    len,
+    target: g.goals[g.len[2].indexOf(len)],
     bot: true,
     now: () => Date.now() / 1000,
     finish: (v) => soloDone(my, 0, v),
@@ -515,13 +543,13 @@ function soloDone(my, i, v) {
 async function soloJudge(my) {
   if (my !== solo || my.judged) return;
   my.judged = true;
-  const r = await api("judge", { game: my.key, a: my.res[0] ?? null, b: my.res[1] ?? null });
+  const r = await api("judge", { game: my.key, len: my.len, a: my.res[0] ?? null, b: my.res[1] ?? null });
   if (my !== solo) return;
   live?.update({ over: true, rt: [null, null] });
   $("#btext").innerHTML = r.text || r.error || "";
   const row = $("#bgrid").appendChild(document.createElement("div"));
   row.className = "row";
-  for (const [label, fn, cls] of [["🔄 Yana o'ynash", () => startSolo(my.key), "again"], ["⬅️ O'yinlar", leave, ""]]) {
+  for (const [label, fn, cls] of [["🔄 Yana o'ynash", () => startSolo(my.key, false, my.len), "again"], ["⬅️ O'yinlar", leave, ""]]) {
     const b = row.appendChild(document.createElement("button"));
     b.textContent = label;
     b.className = cls;
@@ -577,6 +605,6 @@ tg?.BackButton?.onClick(leave);
     const s = first;
     if (s.error) return toast(s.error), leave();
     enter(s);
-    if (s.me === null && !s.ready && (isTg || nameInput.value.trim())) act(`j:${s.game}`);
+    if (s.me === null && !s.ready && (isTg || nameInput.value.trim())) act(`j:${s.game}`, s.len);
   }
 })();

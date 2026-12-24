@@ -1,10 +1,22 @@
 // Yashirin Chrome'ni boshqarish (sinov va video yozish uchun). Vaqt sun'iy: har kadr aniq bir xil oraliqda olinadi.
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync, existsSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdtempSync, mkdirSync, rmSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const BIN = [process.env.CHROME, "C:/Program Files/Google/Chrome/Application/chrome.exe", "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", "/usr/bin/google-chrome"].find((p) => p && existsSync(p));
+
+const CDN = join(tmpdir(), "clips-cdn"); // three.js va shriftlar internetdan bir marta olinadi
+mkdirSync(CDN, { recursive: true });
+async function get({ url, method, headers, postData }) {
+  const file = url.startsWith("https:") && join(CDN, createHash("sha1").update(url).digest("hex"));
+  if (file && existsSync(file)) return JSON.parse(readFileSync(file, "utf8"));
+  const r = await fetch(url.replace("//localhost:", "//127.0.0.1:"), { method, body: postData, headers: { "user-agent": headers["User-Agent"] || "", "content-type": headers["Content-Type"] || "text/plain" }, signal: AbortSignal.timeout(15000) });
+  const out = { responseCode: r.status, responseHeaders: [{ name: "content-type", value: r.headers.get("content-type") || "text/plain" }, { name: "access-control-allow-origin", value: "*" }], body: Buffer.from(await r.arrayBuffer()).toString("base64") };
+  if (file && r.ok) writeFileSync(file, JSON.stringify(out));
+  return out;
+}
 
 export async function chrome() {
   const dir = mkdtempSync(join(tmpdir(), "clips-"));
@@ -39,6 +51,14 @@ export async function chrome() {
       });
       await s("Page.enable"); await s("Runtime.enable");
       await s("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+      // Sahifaning so'rovlarini Node olib beradi: ba'zi Windows himoya dasturlari Chrome ulanishlarining bir qismini rad etadi va sinov osilib qoladi
+      subs.push(async ({ sessionId: id, method, params }) => {
+        if (id !== sessionId || method !== "Fetch.requestPaused") return;
+        const { requestId, request: q } = params;
+        const r = await get(q).catch(() => get(q)).catch(() => get(q)).catch(() => null);
+        await (r ? s("Fetch.fulfillRequest", { requestId, ...r }) : s("Fetch.failRequest", { requestId, errorReason: "Failed" })).catch(() => {}); // sahifa yopilgan bo'lishi mumkin
+      });
+      await s("Fetch.enable", { patterns: [{ urlPattern: "http*" }] });
       const loaded = once("Page.loadEventFired");
       await s("Page.navigate", { url });
       await loaded;

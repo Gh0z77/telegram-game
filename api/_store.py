@@ -129,7 +129,8 @@ def lock(name):
 
 
 def unpack(v):
-    return pickle.loads(base64.b64decode(v)) if v else None  # faqat o'zimiz yozgan qiymatlar
+    g = pickle.loads(base64.b64decode(v)) if v else None  # faqat o'zimiz yozgan qiymatlar
+    return g if hasattr(g, "length") else None  # saytning oldingi versiyasida boshlangan o'yin — eskirgan hisoblanadi
 
 
 def load(key):

@@ -71,7 +71,7 @@ export const mount = (el, ctx) => run(el, ctx, { dim: 3, hud: false, len: ctx.ca
   let cur = null, tool = "", press = null, yaw = 0, spin = 0, elev = K.el.clientHeight < 430 ? 20 : 27, seed = ctx.seed || 1, checkT = 0, sweep = 9, streak = 0, last = null, idle = 0, muddy = 0;
 
   const C = craft(K, ctx, {
-    S, biz: BIZ, len: LEN, hall: B.hall, seats: [0], door: [8, -8], wait: 100, botTime: [24, 34], parts: LABEL, says: SAYS, grumble: GRUMBLE, say: [44, 4],
+    S, biz: BIZ, hall: B.hall, seats: [0], door: [8, -8], wait: 140, botTime: [24, 34], parts: LABEL, says: SAYS, grumble: GRUMBLE, say: [44, 4],
     head: (g) => { g.man.head.getWorldPosition(v); return S.screen(v.x, v.y + 0.35, v.z); },
     card: (o) => `<b>${o.vip ? "⭐ " : ""}${o.car.name}</b><span class="cr-need"><q data-s="suv">💦</q>${o.spots ? `<q data-s="gubka">🧽<s>${o.spots}</s></q>` : ""}${o.shine ? `<q data-s="latta">✨</q>` : ""}</span><small>${o.price * (o.vip ? 2 : 1)} ming</small>`,
     come: arrive, lost: (g) => { if (cur?.g === g) { cur.ready = false; C.busy = true; away(cur.car); } },

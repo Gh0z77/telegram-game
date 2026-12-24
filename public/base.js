@@ -7,7 +7,8 @@ import * as spark from "./vendor/pixelfx/fx/impacts/hit-spark.js";
 import * as burst from "./vendor/pixelfx/fx/pickups/collect-burst.js";
 import { sfx } from "./sfx.js";
 
-const W = 180, H = 320, T = 20, COLS = 9, ROWS = 16, WAVES = 10, DT = 1 / 60, MAXT = 330, CX = 4 * T + T / 2;
+const W = 180, H = 320, T = 20, COLS = 9, ROWS = 16, DT = 1 / 60, CX = 4 * T + T / 2;
+let WAVES = 10, MAXT = 330, GROW = 1.25; // to'lqinlar sonini o'yinchi tanlaydi (mount); GROW — 10-to'lqindan keyin dushman joni shuncha marta oshib boradi
 const WAY = [[4, -1], [4, 2], [1, 2], [1, 6], [7, 6], [7, 10], [2, 10], [2, 13], [4, 13], [4, 15]];
 const ENEMY = {
   goblin: { hp: 26, sp: 22, gold: 5, dmg: 1, col: "#6fd35a", dark: "#2e6b2a", r: 4 },
@@ -64,8 +65,8 @@ function makeQueue(R) {
   const q = [];
   for (let k = 0; k < WAVES; k++) {
     let t = waveStart(k);
-    for (let i = 0, n = 6 + 2 * k; i < n; i++) {
-      const type = k >= 2 && R() < 0.08 + 0.03 * k ? "ogre" : R() < 0.3 ? "wolf" : "goblin";
+    for (let i = 0, n = 6 + 2 * Math.min(k, 9); i < n; i++) {
+      const type = k >= 2 && R() < 0.08 + 0.03 * Math.min(k, 9) ? "ogre" : R() < 0.3 ? "wolf" : "goblin";
       q.push({ t, type, wv: k });
       t += type === "ogre" ? 1.4 : 0.7 + R() * 0.4;
     }
@@ -167,7 +168,7 @@ function makeBoard(tpl, seed, hk) {
   };
 
   function spawn(type, wv, hw = wv) {
-    const e = ENEMY[type], hp = e.hp * (1 + 0.28 * Math.max(0, hw));
+    const e = ENEMY[type], hp = e.hp * (1 + 0.28 * Math.max(0, Math.min(hw, 9))) * GROW ** Math.max(0, hw - 9);
     B.enemies.push({ type, wv, d: 0, hp, max: hp, slowF: 1, slowT: 0, id: ++B.eid, x: PTS[0][0], y: PTS[0][1], bob: R() * 6, hf: 0 });
     if (type === "boss") { hk.say("👑 Boss keldi!"); hk.snd("horn"); hk.shake(4); }
   }
@@ -340,7 +341,7 @@ function makeBoard(tpl, seed, hk) {
       hk.snd("perfect", { vol: 0.6 });
     }
     if (B.hp <= 0) { collapse(); finish(B.cleared * 100); }
-    else if (B.cleared === WAVES && !B.enemies.length && !B.queue.length) finish(1000 + B.hp);
+    else if (B.cleared === WAVES && !B.enemies.length && !B.queue.length) finish(100 * WAVES + B.hp);
     else if (st >= MAXT - 5) finish(B.cleared * 100 + (B.cleared === WAVES ? B.hp : 0)); // shortcut: raqib cheksiz dushman yuborsa ham vaqtida tugaydi
   };
   function finish(v) {
@@ -359,9 +360,9 @@ function makeBoard(tpl, seed, hk) {
       if (!other.done && B.towers.size >= 5 && B.gold >= 120 && other.gold < 50 && B.pay(50, true)) return void other.receive("gold", name);
     } else if (B.towers.size >= 4 && B.gold >= 150 && R() < 0.35 && B.pay(40)) return void other.receive("gob", name);
     const n = B.towers.size;
-    const kind = ["arch", "arch", "cann", "frost", "arch", "cann", "arch", "cann", "frost"][n] || "arch";
+    const kind = ["arch", "arch", "cann", "frost", "arch", "cann", "arch", "cann", "frost"][n % 9];
     const low = [...B.towers.values()].filter((t) => t.lvl < 3).sort((a, b) => a.lvl - b.lvl)[0];
-    if (n < 9 && (n < 4 || !low || low.lvl >= 2 || R() < 0.5)) {
+    if ((n < 9 || !low) && (n < 4 || !low || low.lvl >= 2 || R() < 0.5)) {
       const s = SLOTS.find((s) => !B.towers.has(`${s.col},${s.r}`));
       if (s) B.build(s.col, s.r, kind);
     } else if (low) B.upgrade(low);
@@ -370,6 +371,9 @@ function makeBoard(tpl, seed, hk) {
 }
 
 export function mount(el, ctx) {
+  WAVES = ctx.len || 10;
+  MAXT = 130 + 20 * WAVES;
+  GROW = ctx.coop ? 1.14 : 1.25; // jamoada ikkala qal'a oxirigacha chidashi mumkin bo'lsin; duelda — kim uzoqroq chidaydi
   const R0 = rng(ctx.seed), me = ctx.me, other = 1 - me, coop = ctx.coop;
   const tpl = makeQueue(R0);
   const map = mapImage(R0);

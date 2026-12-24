@@ -9,6 +9,8 @@ import room  # noqa: E402
 
 
 class H(http.server.SimpleHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"  # ulanish qayta ishlatiladi: ba'zi Windows himoya dasturlari har yangi ulanishning bir qismini uzib qo'yadi
+
     def __init__(self, *a, **k):
         super().__init__(*a, directory=os.path.join(ROOT, "public"), **k)
 

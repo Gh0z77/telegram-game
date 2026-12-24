@@ -15,10 +15,14 @@ export function rng(seed) {
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export const gauss = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
 export const turnTo = (a, b, k) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k;
+export const clock = (s) => (s < 60 ? `${s}s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`);
+/** Qiyinlik 0..1: ko'pi bilan 2 daqiqada kuchga kiradi, uzun o'yinda keyin goh pasayib, goh ko'tarilib turadi. */
+export const heat = (t, len) => { const top = Math.min(len, 120); return t < top ? Math.max(0, t) / top : 0.86 + 0.14 * Math.cos((t - top) / 8); };
 
 const KEYS = { ArrowLeft: "l", KeyA: "l", ArrowRight: "r", KeyD: "r", ArrowUp: "u", KeyW: "u", ArrowDown: "d", KeyS: "d", Space: "go", Enter: "go", KeyR: "re", ShiftLeft: "bo", ShiftRight: "bo" };
 
 export function run(el, ctx, o, make) {
+  const len = ctx.len ? ctx.len * 60 : o.len; // daqiqani o'yinchi tanlaydi
   const me = ctx.me, other = 1 - me, who = ctx.bot ? "Robot" : ctx.coop ? "Sherik" : "Raqib";
   const wrap = document.createElement("div");
   wrap.style.cssText = "position:absolute;inset:0;display:grid;place-items:center;touch-action:none;user-select:none;-webkit-user-select:none;overflow:hidden";
@@ -30,7 +34,7 @@ export function run(el, ctx, o, make) {
   const K = {
     el, box, ctx, me, other, coop: !!ctx.coop, bot: !!ctx.bot, R: rng(ctx.seed), col: COL[me], ocol: COL[other], who,
     W: o.box?.[0] || 400, H: o.box?.[1] || 600, t: -4, playing: false, done: false, over: false,
-    opp: { p: null, v: 0 }, keys: {}, ptr: null, shake: 0, btn: {},
+    len, opp: { p: null, v: 0 }, keys: {}, ptr: null, shake: 0, btn: {},
     aim: { x: 0, y: 0, on: false, mouse: false, px: 0, py: 0 }, // on — otyapti; x, y — tayoqcha yo'nalishi; mouse bo'lsa nishon (px, py) da
     /** Boshqaruv yo'nalishi [x, y] (−1..1, y pastga): klaviatura yoki barmoq bilan sudrash. */
     dir() {
@@ -154,23 +158,23 @@ export function run(el, ctx, o, make) {
     raf = requestAnimationFrame(loop);
     const dt = clamp((now - last) / 1000, 0, 0.1), t = (K.t = ctx.now() - ctx.t0);
     last = now;
-    K.playing = t >= 0 && t < o.len && !K.done && !K.over;
+    K.playing = t >= 0 && t < len && !K.done && !K.over;
     acc += dt;
     while (acc >= STEP) {
       acc -= STEP;
       if (K.playing) game.step(STEP, t);
-      if (K.bot && t >= 0 && t < o.len && !K.over) game.bot.step(STEP, t);
+      if (K.bot && t >= 0 && t < len && !K.over) game.bot.step(STEP, t);
     }
     if (K.bot) {
       K.opp.p = game.bot.pose();
       K.opp.v = game.bot.value();
-      if (t >= o.len && !botDone) { botDone = true; ctx.finishBot(Math.max(0, K.opp.v)); }
+      if (t >= len && !botDone) { botDone = true; ctx.finishBot(Math.max(0, K.opp.v)); }
     } else {
       const p = ghost.at(ctx.now(), dt);
       if (p) K.opp.p = p;
     }
-    if (t >= o.len && !K.done) { K.done = true; ctx.finish(Math.max(0, game.value())); sfx("horn"); }
-    if (K.done && !K.over && !asked && !K.bot && t > o.len + WAIT) { asked = true; ctx.timeout(); }
+    if (t >= len && !K.done) { K.done = true; ctx.finish(Math.max(0, game.value())); sfx("horn"); }
+    if (K.done && !K.over && !asked && !K.bot && t > len + WAIT) { asked = true; ctx.timeout(); }
 
     K.shake = Math.max(0, K.shake - dt * 2);
     const sh = K.shake * 14;
@@ -178,16 +182,16 @@ export function run(el, ctx, o, make) {
     game.draw(dt, t);
 
     // HUD
-    const v = game.value(), left = Math.max(0, Math.ceil(o.len - Math.max(0, t)));
+    const v = game.value(), left = Math.max(0, Math.ceil(len - Math.max(0, t)));
     tl.textContent = `${o.icon} ${v}${unit}${game.note ? `  ${game.note()}` : ""}`;
     tr.textContent = K.coop ? `Jami: ${v + K.opp.v} / ${target}` : `${who}: ${K.opp.v}${unit}`;
     if (K.coop && !total && v + K.opp.v >= target && t > 0) { total = true; K.say("🎉 Maqsad bajarildi!", "#2ee59d"); sfx("win"); }
     const top = K.coop ? Math.max(target, v + K.opp.v) : Math.max(1, v, K.opp.v);
     lead.children[0].style.height = `${(v / top) * 100}%`;
     lead.children[1].style.height = `${(K.opp.v / top) * 100}%`;
-    if (t > o.len - 6 && left < 6 && left > 0 && left !== tick) { tick = left; sfx("beep", { vol: 0.6 }); }
-    bottom.textContent = t < 5 ? o.hint : `⏱ ${left}s`;
-    bottom.style.color = t > o.len - 10 ? "#ff8c9e" : "";
+    if (t > len - 6 && left < 6 && left > 0 && left !== tick) { tick = left; sfx("beep", { vol: 0.6 }); }
+    bottom.textContent = t < 5 ? o.hint : `⏱ ${clock(left)}`;
+    bottom.style.color = t > len - 10 ? "#ff8c9e" : "";
     const count = K.over ? "" : t < -3 ? "Tayyorlaning..." : t < 0 ? String(Math.ceil(-t)) : t < 1 ? "GO!" : K.done ? "⏱ Vaqt tugadi!\nNatijani kutamiz..." : "";
     if (count !== lastCount) {
       if (/^[123]$/.test(count)) sfx("beep");
@@ -200,6 +204,7 @@ export function run(el, ctx, o, make) {
 
   return {
     fast: true,
+    calm: o.hud === false, // hunarmandlik o'yinlari: raqibning faqat kichik rasmi ko'rinadi, serverni tez-tez so'rash shart emas
     get pose() { return game.pose(); },
     get rt() { return { v: game.value(), e: game.extra?.() }; },
     /** Sinov va video yozish uchun: o'yin ichki holati. */

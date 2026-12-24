@@ -15,6 +15,10 @@ mkdirSync(out, { recursive: true });
 const LIVE = {
   pizza: { pre: 0, len: 18, seed: 7, w: 400, h: 640, real: true },
   // birinchi (eng oson) buyurtma tashlab yuboriladi: videoda hamma bosqich ko'rinsin
+  burger: { pre: 0, len: 18, fast: 1.45, seed: 7, w: 400, h: 640, real: true, craft: "burgerchi" },
+  osh: { pre: 0, len: 19, fast: 2.5, seed: 7, w: 400, h: 640, real: true, craft: "oshpaz" },
+  magazin: { pre: 7, len: 18, fast: 1.45, seed: 7, w: 400, h: 640, real: true, craft: "kassir" },
+  hotel: { pre: 0, len: 18, fast: 1.45, seed: 7, w: 400, h: 640, real: true, craft: "bekach" },
   kabob: { pre: 0, len: 18, fast: 1.35, seed: 7, w: 400, h: 640, real: true, craft: "kabobpaz" }, moyka: { pre: 0, len: 17, seed: 7, w: 400, h: 640, real: true, craft: "moykachi" }, kulol: { pre: 0, len: 19, fast: 1.55, seed: 12, w: 400, h: 640, real: true, craft: "kulolpaz" },
   hoop: { pre: 5, len: 10, seed: 7 }, zombi: { pre: 22, len: 10, seed: 11 }, plane: { pre: 5, len: 10, seed: 11 }, snake: { pre: 6, len: 10, seed: 5 },
   slice: { pre: 14, len: 10, seed: 11 }, hop: { pre: 3, len: 10, seed: 11 }, race: { pre: 1, len: 11, seed: 7, w: 390, h: 640, touch: true }, tank: { pre: 0, len: 12, seed: 7 },

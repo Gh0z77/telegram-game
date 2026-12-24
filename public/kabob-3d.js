@@ -1,5 +1,5 @@
 // Shashlikxona sahnasi: hovli, mangal, masalliqlar va six. Go'sht rangi sheyderda: qaysi tomoni cho'g'ga qaragan bo'lsa, o'sha tomoni pishadi.
-import { THREE, signboard, cozy, city, wood, brick, tiles, soft, lathe, tex, put, fuse, mat, box, cyl, ball, VC, FLAME, NOISE } from "./craft-3d.js";
+import { THREE, signboard, cozy, city, cat, snaps, wood, brick, tiles, soft, lathe, tex, put, fuse, mat, box, cyl, ball, VC, FLAME, NOISE } from "./craft-3d.js";
 import { rng, avg } from "./craft-sim.js";
 import { ITEMS, SECT, MAX } from "./kabob-sim.js";
 
@@ -93,14 +93,7 @@ export class Six {
 }
 
 /** Masalliq rasmi: mijoz chekida ko'rinadi. */
-export function pictures(S, list) {
-  const { renderer } = S, cv = document.createElement("canvas"), g = cv.getContext("2d"), sc = new THREE.Scene(), cm = new THREE.OrthographicCamera(-0.27, 0.27, 0.27, -0.27, 0.1, 9), l = new THREE.DirectionalLight("#fff", 2.6), out = {}, pr = renderer.getPixelRatio(), [w, h] = S.size(), m = meat(RAW());
-  cv.width = cv.height = 72; l.position.set(-1, 4, 3); sc.add(l, new THREE.HemisphereLight("#fff", "#a87", 1.8)); cm.position.set(0.7, 1.1, 2); cm.lookAt(0, 0, 0);
-  renderer.setPixelRatio(1); renderer.setSize(72, 72, false);
-  for (const k of list) { const x = new THREE.Mesh(piece(k, 0), m); sc.add(x); renderer.render(sc, cm); g.clearRect(0, 0, 72, 72); g.drawImage(renderer.domElement, 0, 0, 72, 72); out[k] = cv.toDataURL(); sc.remove(x); }
-  renderer.setPixelRatio(pr); renderer.setSize(w, h, false); m.dispose();
-  return out;
-}
+export const pictures = (S, list) => { const m = meat(RAW()); return snaps(S, list.map((k) => [k, new THREE.Mesh(piece(k, 0), m)]), { w: 72, h: 72, r: 0.27, from: [0.7, 1.1, 2] }); };
 
 // ───────────── hovli ─────────────
 /** o: { up, sign, slots, items } → { hall, prep, trays, board, coals(heat), flames, shaker, fan, bottle, cat, slotX(i), update(dt, t, heat) } */
@@ -180,18 +173,15 @@ export function yard(S, o) {
   add(fuse([[put(cyl(0.035, 0.045, 0.5, 10), 0.47, 0, 0, 0, 0, PI / 2), "#7a4523"], [put(box(0.06, 0.05, 0.56, 0.02), 0.25, 0, 0), "#7a4523"]]), VC(), fan);
   const bottle = thing([[put(cyl(0.12, 0.13, 0.42, 18), 0, 0.21, 0), "#4db4ff"], [put(cyl(0.05, 0.12, 0.12, 14), 0, 0.48, 0), "#4db4ff"], [put(cyl(0.05, 0.05, 0.08, 12), 0, 0.57, 0), "#ffffff"], [put(cyl(0.126, 0.13, 0.15, 18), 0, 0.2, 0), "#ffffff"]], VC({ roughness: 0.15 }), 0, 0);
   bottle.visible = false; scene.add(bottle);
-  // mushuk: adashib pishirilgan yoki kuygan sixni jon deb yeydi
-  const cat = new THREE.Group(), fur = "#f09a3e", dark = "#c96f1f"; scene.add(cat);
-  add(fuse([[put(ball(0.34, 22, 16), 0, 0, 0, 0, 0, 0, 1.08, 0.92, 0.9), fur], [put(ball(0.36, 20, 14), 0, -0.42, 0.1, 0, 0, 0, 1.1, 1, 0.9), fur], ...[-1, 1].flatMap((q) => [[put(new THREE.ConeGeometry(0.13, 0.22, 4), q * 0.21, 0.32, -0.02, 0, 0.785, q * -0.2), fur], [put(new THREE.ConeGeometry(0.07, 0.13, 4), q * 0.205, 0.31, 0.045, 0, 0.785, q * -0.2), "#ff9fae"], [put(ball(0.075, 12, 9), q * 0.13, 0.05, 0.27, 0, 0, 0, 0.9, 1.1, 0.5), "#f6ffb8"], [put(ball(0.04, 10, 8), q * 0.13, 0.05, 0.305, 0, 0, 0, 0.6, 1.3, 0.5), "#17130f"], [put(ball(0.09, 12, 8), q * 0.06, -0.09, 0.28, 0, 0, 0, 1, 0.8, 0.7), "#fff3e2"], [put(ball(0.1, 12, 9), q * 0.26, -0.3, -0.3, 0, 0, 0, 0.9, 0.7, 1.3), "#fff3e2"], [put(box(0.05, 0.03, 0.16, 0.01), q * 0.3, 0.06, 0.02, 0, 0, q * 0.3), dark]]), [put(ball(0.035, 10, 8), 0, -0.04, 0.345), "#e5566a"], [put(box(0.045, 0.03, 0.2, 0.01), 0, 0.29, 0.06, 0.4), dark], [put(box(0.045, 0.03, 0.2, 0.01), 0.09, 0.27, 0.06, 0.4), dark], [put(box(0.045, 0.03, 0.2, 0.01), -0.09, 0.27, 0.06, 0.4), dark]]), VC({ roughness: 0.85 }), cat);
-  cat.up = 0; cat.want = 0; cat.hop = 0;
+  const pet = cat(S, "#f09a3e", "#c96f1f"); // adashib pishirilgan yoki kuygan sixni jon deb yeydi
 
   const hall = new THREE.Group(); hall.position.set(0, COUNTER.y, -2.55); hall.scale.setScalar(HALL); scene.add(hall);
   return {
-    hall, prep, trays, melon, board, flames, hint, shaker, fan, bottle, cat, slotX,
+    hall, prep, trays, melon, board, flames, hint, shaker, fan, bottle, cat: pet, slotX,
     update(dt, t, heat) {
       u.uHeat.value = heat; u.uT.value = t; lamp.intensity = (1 + heat * 4.5) * (1 + Math.sin(t * 11) * 0.05 + Math.sin(t * 17.3) * 0.04); holes.material.color.setRGB(0.35 + heat * 0.65, 0.08 + heat * 0.36, 0.02 + heat * 0.08);
       for (const f of flames) if (f.visible) { f.material.uniforms.t.value = t; f.quaternion.copy(S.camera.quaternion); }
-      cat.hop = Math.max(0, cat.hop - dt * 1.4); cat.up += (cat.want - cat.up) * Math.min(1, dt * 9); cat.visible = cat.up > 0.02; cat.rotation.set(-0.45, 0.15, Math.sin(t * 2.1) * 0.05);
+      pet.update(dt, t);
       live.forEach((f) => f(dt, t));
     },
   };

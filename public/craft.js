@@ -4,14 +4,14 @@ import { clamp } from "./kit.js";
 import { sfx, tune } from "./sfx.js";
 import { person } from "./pizza-people.js";
 import { pay, starsOf } from "./craft-sim.js";
-import { bankOf, lobby, report, fmt } from "./shop.js";
+import { bankOf, lobby, report, patience, fmt } from "./shop.js";
 
 export const ease = (k) => k * k * (3 - 2 * k), back = (k) => 1 + 2.7 * (k - 1) ** 3 + 1.7 * (k - 1) ** 2, any = (l) => l[Math.floor(Math.random() * l.length)];
 
 /** G: {
- *   S — sahna (craft-3d.js), biz, len, hall — mijozlar turadigan guruh, seats: [x, ...], door: [kirish x, chiqish x], head(g) → [px, py],
+ *   S — sahna (craft-3d.js), biz, hall — mijozlar turadigan guruh, seats: [x, ...], door: [kirish x, chiqish x], head(g) → [px, py],
  *   card(o) → chek ichi, parts: {kalit: nom}, says: {5,4,3}, grumble: {kalit: gap, late}, wait — dueldagi sabr,
- *   botTime: [eng kam, eng ko'p], botPic(f, buyurtma), snap() → raqibga yuboriladigan holat, mini(g, holat) — 88×88 rasm,
+ *   botTime: [eng kam, eng ko'p], botFirst? — birinchi buyurtmaga ketadigan vaqt, botPic(f, buyurtma, nechanchi), snap() → raqibga yuboriladigan holat, mini(g, holat) — 88×88 rasm,
  *   come?(g), lost?(g), open?(), close?(), idle?(bo'shmi) } */
 export function craft(K, ctx, G) {
   const B = G.biz, S = G.S, own = !!ctx.career, bank = bankOf(B, ctx.api), gear = own ? B.gear(bank.d) : B.FAIR, music = own && bank.d.up.music ? tune() : null;
@@ -60,7 +60,7 @@ export function craft(K, ctx, G) {
   const waiting = () => guests.filter((g) => g && !g.done && Math.abs(g.man.tx - g.man.x) < 1).sort((a, b) => a.left / a.wait - b.left / b.wait);
 
   /** Kutilmagan topilma: pul darrov qo'shiladi. */
-  function gift(n, x, y) { money += n; if (own) { day.income += n; bank.earn(n); } else if (!K.done) bank.earn(n); coins(3, x, y); float(`🪙 +${n}`, x, y - 24, "gold"); sfx("coin"); }
+  function gift(n, x, y) { if (own || !K.done) money += n; if (own) { day.income += n; bank.earn(n); } else if (!K.done) bank.earn(n); coins(3, x, y); float(`🪙 +${n}`, x, y - 24, "gold"); sfx("coin"); }
 
   /** Baho → pul, kayfiyat, gap. j = grade(...) */
   function settle(g, j) {
@@ -68,13 +68,14 @@ export function craft(K, ctx, G) {
     combo = good ? combo + 1 : 0;
     const p = pay(g.o, j, left, { tip: gear.tip, combo: combo - 1 });
     if (!Number.isFinite(p.sum)) throw new Error(`Baho hisoblanmadi: ${JSON.stringify(j)}`);
-    money += p.sum; served++;
+    if (own || !K.done) money += p.sum; // vaqt tugagach berilgani hisobga kirmaydi: natija allaqachon yuborilgan
+    served++;
     if (own) { bank.d.n++; bank.d.stars += j.stars; if (j.stars === 5) bank.d.five++; bank.earn(p.sum); day.income += p.sum; day.tips += p.tip; day.served++; day.stars += j.stars; } else if (!K.done) bank.earn(p.sum);
     if (C.hints) C.hints--;
     g.done = true;
     Object.assign(g.man, { act: good ? "cheer" : bad ? "mad" : "idle", mood: good ? "wow" : bad ? (j.stars === 1 ? "yuck" : "mad") : "calm", look: 0 });
     if (good) g.man.hop();
-    speak(g, j.stars >= 3 && !(j.stars === 3 && j[j.worst] < 0.4) ? any(G.says[j.stars]) : late ? G.grumble.late : G.grumble[j.worst], 5);
+    speak(g, j.stars >= 3 && !(j.stars === 3 && Object.keys(G.parts).some((k) => j[k] < 0.4)) ? any(G.says[j.stars]) : late ? G.grumble.late : G.grumble[j.worst], 5);
     const [x, y] = G.head(g);
     coins(clamp(Math.round(p.sum / 7), 3, 10), x, y + 20); sfx("cash");
     if (combo > 1) K.say(`🔥 Kombo ×${combo}`, "#ff9a3f");
@@ -117,10 +118,10 @@ export function craft(K, ctx, G) {
     if (e && typeof e === "object") { g.save(); G.mini(g, e); g.restore(); }
   }
   const bot = K.bot && (() => {
-    const long = () => G.botTime[0] + Math.random() * (G.botTime[1] - G.botTime[0]), b = { v: 0, i: 0, t: 0, T: G.botTime[1] };
+    const long = () => G.botTime[0] + Math.random() * (G.botTime[1] - G.botTime[0]), b = { v: 0, i: 0, t: 0, T: G.botFirst || G.botTime[1] };
     return {
       step(dt) { if ((b.t += dt) < b.T) return; const o = queue[b.i++ % queue.length], total = 0.6 + Math.random() * 0.36; b.v += pay(o, { total, stars: starsOf(total) }, 0.45).sum; b.t = 0; b.T = long(); },
-      pose: () => [0], value: () => b.v, pic: () => G.botPic(clamp(b.t / b.T, 0, 1), queue[b.i % queue.length]),
+      pose: () => [0], value: () => b.v, pic: () => G.botPic(clamp(b.t / b.T, 0, 1), queue[b.i % queue.length], b.i),
     };
   })();
 
@@ -149,7 +150,7 @@ export function craft(K, ctx, G) {
       const i = order.find((k) => !guests[k]), more = own ? day.i < day.plan.list.length : true, n = guests.filter(Boolean).length;
       if (own && !n && day.next > 1.2) day.next = 1.2;
       if (i !== undefined && more && !panelOn && day.next <= 0 && !C.busy) {
-        welcome(own ? day.plan.list[day.i++] : queue[qi++ % queue.length], i, own ? day.plan.wait : G.wait);
+        welcome(own ? day.plan.list[day.i++] : queue[qi++ % queue.length], i, own ? day.plan.wait * patience() : G.wait);
         day.next = own ? day.plan.gap : qi < G.seats.length ? 1.2 : 1.6;
       }
       if (own && !more && !n && !panelOn && !C.busy && !gone.length) closeDay();
@@ -179,7 +180,7 @@ export function craft(K, ctx, G) {
     seen += (money - seen) * 0.12;
     if (own) { hud.children[0].textContent = `💰 ${fmt(bank.d.money)}`; hud.children[1].textContent = day.on ? `${bank.d.day}-kun · 🙋 ${day.served + day.lost}/${day.plan.list.length}` : ""; hud.children[2].textContent = day.on ? `🎯 ${fmt(day.income)}/${fmt(day.plan.goal)}` : ""; }
     else {
-      const left = Math.max(0, Math.ceil(G.len - Math.max(0, K.t)));
+      const left = Math.max(0, Math.ceil(K.len - Math.max(0, K.t)));
       hud.children[0].textContent = `💰 ${Math.round(seen)}`; hud.children[1].textContent = `⏱️ ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`; hud.children[1].classList.toggle("hot", left <= 15);
       if (setHtml(hud.children[2], `<canvas width="88" height="88"></canvas><span>${K.coop ? `Jami<br>${money + K.opp.v}/${ctx.target}` : `${K.who}<br>💰 ${K.opp.v}`}</span>`)) mini.sig = "";
       mini();
@@ -198,6 +199,8 @@ export function craft(K, ctx, G) {
   const C = {
     K, G, own, bank, gear, day, guests, gone, queue, ui, bar, marks, rail, end, tipEl, acts: {}, clock: 0, touched: 0, hints: own ? Math.max(0, 2 - bank.d.n) : 1, busy: false, flat: false, w: 1, h: 1,
     tip, tween, speak, leave, waiting, gift, settle, panel, float, coins, setHtml, live, openDay, stars,
+    /** Kun boshlanmaganda sahna oynadan yuqorida, peshlavhasi bilan ko'rinadi. */
+    get rest() { return { top: 60, bottom: C.flat ? 14 : C.h * 0.44, left: 0, right: 0 }; },
     get money() { return money; }, get served() { return served; }, get combo() { return combo; }, get panelOn() { return panelOn; }, skip() { fast = true; },
     /** Yangi o'yinchiga qayerni bosishni ko'rsatadigan qo'l: [px, py] yoki null. */
     point(q) { hand.style.opacity = q ? 1 : 0; if (q) hand.style.transform = `translate(${q[0].toFixed(1)}px,${q[1].toFixed(1)}px)`; },

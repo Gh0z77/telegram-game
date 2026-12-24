@@ -5,10 +5,10 @@ import * as THREE from "three";
 import { sfx, engine } from "./sfx.js";
 import { player } from "./net.js";
 
-const A = 55.4, TR = 2.2, SPEED = 60, DMG = 20, LEN = 120, STEP = 1 / 120, BY = 1.8;
+const A = 55.4, TR = 2.2, SPEED = 60, DMG = 20, STEP = 1 / 120, BY = 1.8;
 const COLORS = [0xff5470, 0x4da3ff], CSS = ["#ff5470", "#4da3ff"];
 const SPAWN = [[-40, -40], [40, 40]];
-const ESP = 6, ESPEED = 32, EDMG = 8, TARGET = 20, OLIVE = 0x5d6248;
+const ESP = 6, ESPEED = 32, EDMG = 8, STAY = 45, BACK = 4, OLIVE = 0x5d6248;
 
 function rng(seed) {
   return () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
@@ -76,6 +76,7 @@ function makeTank(color) {
 
 export function mount(el, ctx) {
   const R = rng(ctx.seed);
+  const LEN = (ctx.len || 2) * 60, WAVES = Math.floor((LEN - 5) / 15) + 1, HP = ctx.coop ? 100 : Math.max(100, LEN / 1.2); // uzun duelda jon ham ko'proq
   const me = ctx.me, other = 1 - me;
   const coarse = matchMedia("(pointer: coarse)").matches;
 
@@ -387,7 +388,7 @@ export function mount(el, ctx) {
     scene.add(t);
     return t;
   });
-  const ot = tanks[other];
+  let ot = tanks[other];
   // ── sherik rejimi: dushman tanklari to'lqinlari (yo'li urug'dan, joyi vaqtdan) ──
   const enemies = [];
   if (ctx.coop) {
@@ -396,7 +397,8 @@ export function mount(el, ctx) {
       const dx = b[0] - a[0], dz = b[1] - a[1], t = Math.max(0, Math.min(1, ((o.x - a[0]) * dx + (o.z - a[1]) * dz) / (dx * dx + dz * dz || 1)));
       return Math.hypot(a[0] + dx * t - o.x, a[1] + dz * t - o.z) > o.r + TR + 0.5;
     });
-    for (let w = 0; w < 8; w++) for (let j = 0; j < 2 + w; j++) {
+    // har 15 soniyada yangi to'lqin; tanklar STAY soniyadan keyin chekinadi — uzun o'yinda ham maydon to'lib ketmaydi
+    for (let w = 0; w < WAVES; w++) for (let j = 0, n = Math.min(2 + w, 6 + (w % 3)); j < n; j++) {
       const id = w * 16 + j, er = rng((ctx.seed ^ Math.imul(id + 1, 2654435761)) >>> 0), pts = [];
       for (let tries = 0; pts.length < 4 && tries < 300; tries++) {
         const p = [(er() - 0.5) * 96, (er() - 0.5) * 96];
@@ -433,10 +435,10 @@ export function mount(el, ctx) {
     if (e.mesh) explode(e.mesh, false);
   }
 
-  const my = { x: SPAWN[me][0], z: SPAWN[me][1], h: tanks[me].rotation.y, v: 0, thr: 0, hp: 100, cd: 0, alive: true };
-  const opp = { x: SPAWN[other][0], z: SPAWN[other][1], h: ot.rotation.y, hp: 100, dead: false };
+  const my = { x: SPAWN[me][0], z: SPAWN[me][1], h: tanks[me].rotation.y, v: 0, thr: 0, hp: HP, cd: 0, alive: true, back: 0 };
+  const opp = { x: SPAWN[other][0], z: SPAWN[other][1], h: ot.rotation.y, hp: HP, dead: false, back: 0 };
   const ghost = player({ angles: [2] }), shotQ = [], hitQ = []; // raqib harakati, o'qlari va zarbalari bir xil kechikish bilan ko'rsatiladi
-  let oppRt = 100, oppDmg = 0; // raqib joni = min(o'zi aytgani, 100 - men bergan zarar) — kechikishsiz ko'rinadi
+  let oppRt = HP, oppDmg = 0; // raqib joni = min(o'zi aytgani, HP - men bergan zarar) — kechikishsiz ko'rinadi
   const bot = ctx.bot ? { x: opp.x, z: opp.z, h: opp.h, v: 0, cd: 2, err: 0, think: 0, gx: 0, gz: 0, move: 0, stuck: 0, rev: 0, kills: 0, fin: false, shot: 0 } : null;
   const botFinish = (v) => { if (bot && !bot.fin) { bot.fin = true; ctx.finishBot?.(v); } };
 
@@ -578,10 +580,11 @@ export function mount(el, ctx) {
     if (my.hp <= 0) {
       my.alive = false;
       explode(tanks[me], true);
-      engStop();
+      if (!ctx.coop) engStop();
       buzz([120, 60, 200]);
-      finish(ctx.coop ? myKills.length : 0);
-      if (!ctx.coop) botFinish(Math.max(0, opp.hp));
+      if (ctx.coop) return void (my.back = ctx.now() + BACK); // sherik rejimida yangi tank keladi, o'yin vaqt tugaguncha davom etadi
+      finish(0);
+      botFinish(Math.max(0, opp.hp));
     }
   }
   function hitOpp(n, bx, bz, mine) {
@@ -596,8 +599,23 @@ export function mount(el, ctx) {
   function oppDies() {
     opp.dead = true;
     explode(ot, true);
-    if (!ctx.coop && my.alive) finish(Math.max(0, my.hp));
-    if (bot) botFinish(ctx.coop ? bot.kills : 0);
+    if (ctx.coop) return void (opp.back = ctx.now() + BACK);
+    if (my.alive) finish(Math.max(0, my.hp));
+    if (bot) botFinish(0);
+  }
+  /** Sherik rejimi: portlagan tank o'rniga boshlang'ich joyda yangisi. */
+  function revive(k) {
+    const [x, z] = SPAWN[k], s = k === me ? my : opp, old = wrecks.find((w) => w.t === tanks[k]), t = makeTank(COLORS[k]);
+    if (old) Object.assign(old, { player: false, age: 9.1 }); // eski qoldiq yerga cho'kib yo'qoladi
+    t.position.set(x, 0, z);
+    t.rotation.y = Math.atan2(-x, -z);
+    scene.add(t);
+    tanks[k] = t;
+    Object.assign(s, { x, z, h: t.rotation.y, v: 0, hp: HP, back: 0 });
+    Object.assign(trk[k === me ? 0 : 1], { x, z });
+    if (k === me) { my.alive = true; sfx("upgrade"); }
+    else { ot = t; opp.dead = false; oppDmg = 0; if (bot) Object.assign(bot, { x, z, h: s.h, v: 0, cd: 2 }); }
+    ring(x, z, 9);
   }
 
   function step(dt, playing) {
@@ -717,9 +735,13 @@ export function mount(el, ctx) {
       step(STEP, playing);
       if (botOn) botStep(STEP);
     }
+    if (ctx.coop && !over && gt < LEN - 1) {
+      if (!my.alive && now > my.back) revive(me);
+      if (opp.dead && (bot ? now > opp.back : oppRt > 0)) revive(other);
+    }
     if (gt >= LEN) {
-      if (my.alive) finish(ctx.coop ? myKills.length : Math.max(0, my.hp));
-      if (bot && !opp.dead) botFinish(ctx.coop ? bot.kills : Math.max(0, opp.hp));
+      if (my.alive || ctx.coop) finish(ctx.coop ? myKills.length : Math.max(0, my.hp));
+      if (bot && (!opp.dead || ctx.coop)) botFinish(ctx.coop ? bot.kills : Math.max(0, opp.hp));
     }
     if (gt < 0 && gt >= -3) {
       const c = Math.ceil(-gt);
@@ -749,7 +771,12 @@ export function mount(el, ctx) {
     if (my.alive && !finished) targets.push(my);
     if (!opp.dead && (bot || !targets.length)) targets.push(ot.position);
     for (const e of enemies) {
-      if (e.dead || gt < e.ts) continue;
+      if (e.dead || e.gone || gt < e.ts) continue;
+      if (gt > e.ts + STAY) { // chekindi: tutun ichida g'oyib bo'ladi
+        e.gone = true;
+        if (e.mesh) { puff(e.x, 1.2, e.z, 9, 2.6, false, 1.5, 3); scene.remove(e.mesh); e.mesh = null; }
+        continue;
+      }
       place(e, gt);
       if (!e.mesh) {
         e.mesh = makeTank(OLIVE);
@@ -772,7 +799,7 @@ export function mount(el, ctx) {
         muzzle(e.x, e.z, aim, -1);
       }
     }
-    if (finished && !over && !sentTimeout && now > ctx.t0 + 150) { sentTimeout = true; ctx.timeout(); }
+    if (finished && !over && !sentTimeout && gt > LEN + 25) { sentTimeout = true; ctx.timeout(); }
 
     // o'qlar: joyi vaqtdan hisoblanadi
     for (let i = bullets.length - 1; i >= 0; i--) {
@@ -817,7 +844,7 @@ export function mount(el, ctx) {
         bullets.splice(i, 1);
       }
     }
-    opp.hp = Math.max(0, Math.min(oppRt, 100 - oppDmg));
+    opp.hp = Math.max(0, Math.min(oppRt, HP - oppDmg));
     if (!opp.dead && opp.hp <= 0) oppDies();
 
     // ── ko'rinish ──
@@ -847,7 +874,8 @@ export function mount(el, ctx) {
         tk.paint.emissive.setRGB(tk.flash, tk.flash * 0.75, tk.flash * 0.6);
       }
       const rx = x - Math.sin(tk.rotation.y) * 1.3, rz = z - Math.cos(tk.rotation.y) * 1.3;
-      if (hp < 50 && Math.random() < vdt * (hp < 25 ? 14 : 6)) puff(rx, 1.7, rz, 1, hp < 25 ? 1.3 : 1, hp < 25, 2.5, 0.4);
+      const bad = hp < HP / 4;
+      if (hp < HP / 2 && Math.random() < vdt * (bad ? 14 : 6)) puff(rx, 1.7, rz, 1, bad ? 1.3 : 1, bad, 2.5, 0.4);
       if (hp < 25 && Math.random() < vdt * 16) emit(glow, rx + rnd(-0.4, 0.4), 1.7, rz + rnd(-0.4, 0.4), 0, rnd(1.5, 3), 0, rnd(0.25, 0.5), 0.9, 0.3, YEL, RED, 0.9);
     });
     // qoldiqlar yonadi va tutaydi; dushman qoldiqlari keyin yerga botib yo'qoladi
@@ -945,25 +973,26 @@ export function mount(el, ctx) {
       f.d.style.opacity = Math.min(1, (f.life - f.age) / (f.life * 0.4));
     }
     hurt = Math.max(0, hurt - dt * 1.8);
-    const low = my.alive && my.hp <= 25 && gt >= 0 && !finished ? 0.3 + 0.15 * Math.sin(t / 160) : 0;
+    const low = my.alive && my.hp <= HP / 4 && gt >= 0 && !finished ? 0.3 + 0.15 * Math.sin(t / 160) : 0;
     vig.style.opacity = Math.max(hurt, low).toFixed(3);
     [my.alive ? my.hp : 0, opp.hp].forEach((hp, k) => {
       const b = bars[k];
       if (b.last === hp) return;
       b.last = hp;
-      b.bar.style.width = `${hp}%`;
+      b.bar.style.width = `${(100 * hp) / HP}%`;
       b.num.textContent = hp;
       b.box.animate?.([{ transform: "scale(1.06)" }, { transform: "scale(1)" }], { duration: 220 });
     });
     const rem = Math.max(0, Math.ceil(LEN - Math.max(0, gt)));
-    const wave = Math.max(1, Math.min(8, Math.floor((gt - 2) / 15) + 1));
+    const wave = Math.max(1, Math.min(WAVES, Math.floor((gt - 2) / 15) + 1));
     if (ctx.coop && gt >= 2 && wave !== lastWave) { lastWave = wave; waveUntil = gt + 1.6; sfx("wave"); }
     const team = enemies.filter((e) => e.dead).length;
     const who = bot ? "Robotni" : ctx.coop ? "Sherigingizni" : "Raqibni";
     bottom.textContent = spect ? `👀 ${who} kuzatyapsiz · Natijani kutamiz...`
-      : `⏱ ${Math.floor(rem / 60)}:${String(rem % 60).padStart(2, "0")}` + (ctx.coop ? ` · 🌊 ${wave} · 💥 Jami: ${team} / ${TARGET}` : "");
-    const done = !my.alive ? "💥 Tankingiz yo'q qilindi" : ctx.coop ? `⏱ Vaqt tugadi · 💥 ${myKills.length} ta` : opp.dead ? "🏆 Raqib yo'q qilindi!" : "⏱ Vaqt tugadi";
+      : `⏱ ${Math.floor(rem / 60)}:${String(rem % 60).padStart(2, "0")}` + (ctx.coop ? ` · 🌊 ${wave} · 💥 Jami: ${team} / ${ctx.target}` : "");
+    const done = !my.alive && !ctx.coop ? "💥 Tankingiz yo'q qilindi" : ctx.coop ? `⏱ Vaqt tugadi · 💥 ${myKills.length} ta` : opp.dead ? "🏆 Raqib yo'q qilindi!" : "⏱ Vaqt tugadi";
     const count = over ? "" : gt < -3 ? "Tayyorlaning..." : gt < 0 ? String(Math.ceil(-gt)) : gt < 1 ? "GO!"
+      : !my.alive && my.back && !finished ? `💥 Tank yo'q bo'ldi\nYangisi: ${Math.max(1, Math.ceil(my.back - now))}`
       : finished || !my.alive ? (spect && performance.now() - finAt > 2500 ? "" : done + "\nNatijani kutamiz...")
       : gt < waveUntil ? `🌊 To'lqin ${wave}` : "";
     if (count !== lastCount) {
@@ -991,7 +1020,7 @@ export function mount(el, ctx) {
       const r = s.rt?.[other];
       if (!r || !Number.isFinite(r.hp)) return;
       ghost.push(r.tr);
-      oppRt = Math.max(0, Math.min(100, r.hp));
+      oppRt = Math.max(0, Math.min(HP, r.hp));
       const now = ctx.now();
       for (const sh of Array.isArray(r.shots) ? r.shots : []) {
         if (!Array.isArray(sh) || sh.length !== 6 || !sh.every(Number.isFinite) || seen.has(sh[0])) continue;

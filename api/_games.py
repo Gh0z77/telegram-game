@@ -5,6 +5,13 @@ import time
 
 LINE = "━━━━━━━━━━━━━━━━"
 
+# O'yin uzunligini o'yinchining o'zi tanlaydi: (nomi, birligi, variantlar, odatdagisi)
+TIME = ("⏱ O'yin vaqti", "daqiqa", (1, 2, 3, 5, 7, 10, 15, 20), 3)
+LONG = ("⏱ O'yin vaqti", "daqiqa", (2, 3, 5, 7, 10, 15, 20, 30), 5)  # oshxona va do'konlar
+ROUNDS = ("🔁 Nechta raund", "raund", (1, 3, 5, 7, 10, 15), 3)
+POINTS = ("🎯 Necha ochkogacha", "ochko", (3, 5, 7, 10, 15, 20), 5)
+ASKS = ("❓ Nechta savol", "ta savol", (5, 10, 15, 20, 25, 30), 10)
+
 
 def bar(hp, mx=100, n=10):
     full = max(0, min(n, round(hp / mx * n)))
@@ -29,10 +36,13 @@ class Game:
     coop = False   # True — sherik bo'lib, False — raqib bo'lib
     turns = True   # navbat bilanmi yoki bir vaqtda
     live = False   # True — faqat saytda (real vaqt)
+    LENS = TIME
+    RATE = 0       # sherik rejimi: tanlangan uzunlikning bir birligiga jamoa maqsadi
     v = 0          # har o'zgarishda oshadi: sayt kechikib kelgan eski javobni shu orqali taniydi
 
-    def __init__(self, players=None):
+    def __init__(self, players=None, length=None):
         self.players = list(players or [])  # [(uid, ism)]
+        self.length = next((n for n in self.LENS[2] if n == length), self.LENS[3])
         self.turn = 0
         self.over = False
         self.result = ""
@@ -40,6 +50,18 @@ class Game:
         self.last = ""
         if self.ready:
             self.start()
+
+    @classmethod
+    def goal(cls, n):
+        """n uzunlikdagi o'yinda jamoa birga nechta yig'ishi kerak."""
+        return round(cls.RATE * n)
+
+    def about(self):
+        return self.rules.replace("{}", str(self.goal(self.length)))
+
+    def again(self):
+        """Shu o'yinchilar va shu uzunlik bilan yangi o'yin; birinchi yurish almashadi."""
+        return type(self)(self.players[::-1], self.length)
 
     @property
     def ready(self):
@@ -90,13 +112,16 @@ class Game:
         self.over, self.winners = True, [0, 1] if ok else []
         self.result = "🎉 <b>Jamoa yutdi!</b> Zo'r hamkorlik! 💪" if ok else "💀 <b>Jamoa yutqazdi...</b> Yana urinib ko'ring!"
 
-    def view(self):
+    def head(self):
         mode = "🤝 Sherik bo'lib" if self.coop else "⚔️ Raqib bo'lib"
-        head = f"{self.emoji} <b>{self.name}</b>  ·  {mode}\n{LINE}\n"
+        return f"{self.emoji} <b>{self.name}</b>  ·  {mode}\n{LINE}\n"
+
+    def view(self):
+        head = self.head()
         if not self.ready:
             who = "\n".join(f"👤 {k + 1}. {self.pname(k)}" for k in range(len(self.players)))
             wait = "\n".join(f"⏳ {k + 1}. <i>kutilmoqda...</i>" for k in range(len(self.players), 2))
-            text = f"{head}<i>{self.rules}</i>\n\n{who}\n{wait}\n\nO'ynash uchun tugmani bosing 👇".replace("\n\n\n", "\n\n")
+            text = f"{head}<i>{self.about()}</i>\n\n{who}\n{wait}\n\nO'ynash uchun tugmani bosing 👇".replace("\n\n\n", "\n\n")
             return text, [[("✅ Qo'shilish", f"j:{self.key}")]]
         text, rows = self.board()
         if self.over:
@@ -112,16 +137,64 @@ class Game:
 
 # ───────────────────────── RAQIB BO'LIB ─────────────────────────
 
-class TicTacToe(Game):
-    key, name, emoji, rules = "xo", "X-O", "❌", "3 ta belgini bir qatorga tering!"
+class Series(Game):
+    """Bir necha raund: ko'p raund yutgan g'olib. score — [1-o'yinchi, 2-o'yinchi], sherik rejimida [jamoa, robot].
+    O'yin klassi deal() bilan taxtani yangilaydi, face() bilan uning holatini beradi, raund tugasa win/team/draw chaqiradi."""
+    LENS = ROUNDS
+    rnd, past, shot = 0, None, None  # nechta raund tugadi; oxirgi tugagan taxta: saytga (past) va botga (shot)
+
+    def start(self):
+        self.score = [0, 0]
+        self.deal()
+
+    def ui(self, i):
+        return {**self.face(), "score": self.score, "rnd": self.rnd, "of": self.length, "past": self.past}
+
+    def win(self, i):
+        self.close(i)
+
+    def team(self, ok):
+        self.close(0 if ok else 1)
+
+    def draw(self):
+        self.close(None)
+
+    def close(self, w):
+        if w is not None:
+            self.score[w] += 1
+        (a, b), left = self.score, self.length - self.rnd - 1
+        if left and abs(a - b) <= left:  # hali hal bo'lmadi — keyingi raund
+            who = "durang" if w is None else ("jamoa" if w == 0 else "robot") + " yutdi" if self.coop else f"{self.pname(w)} yutdi"
+            self.over, self.last, self.result = True, "", f"🏁 {self.rnd + 1}-raund: <b>{who}</b>"
+            text, rows = self.board()
+            self.shot = self.head() + text, [[(t, "-") for t, _ in row] for row in rows]  # tugmalari ishlamaydi
+            self.past = {**self.face(), "w": w}
+            self.over, self.last, self.result = False, self.result, ""
+            self.rnd += 1
+            self.deal()
+            self.turn = self.rnd % 2
+        elif a == b:
+            super().draw()
+        elif self.coop:
+            super().team(a > b)
+        else:
+            super().win(0 if a > b else 1)
+
+    def vs(self, a="👤", b="👤"):
+        top = super().vs(a, b)
+        return top if self.length == 1 else f"{top}\n🔁 Raund {min(self.rnd + 1, self.length)}/{self.length}  ·  <b>{self.score[0]} : {self.score[1]}</b>"
+
+
+class TicTacToe(Series):
+    key, name, emoji, rules = "xo", "X-O", "❌", "3 ta belgini bir qatorga tering! Ko'p raund yutgan — g'olib."
     SYM = ("❌", "⭕")
     LINE_N = 3
     put = ()  # oxirgi yurishda qo'yilgan kataklar (sherik rejimida: o'yinchi, keyin robot)
 
-    def start(self):
-        self.b = [[None] * 3 for _ in range(3)]
+    def deal(self):
+        self.b, self.put = [[None] * 3 for _ in range(3)], ()
 
-    def ui(self, i):
+    def face(self):
         return {"b": self.b, "put": self.put, "win": line_win(self.b, self.LINE_N, 0) or line_win(self.b, self.LINE_N, 1)}
 
     def board(self):
@@ -145,15 +218,15 @@ class TicTacToe(Game):
             self.turn ^= 1
 
 
-class ConnectFour(Game):
-    key, name, emoji, rules = "c4", "To'rtlik", "🔴", "Ustunga tosh tashlang. 4 tasini qatorga tering!"
+class ConnectFour(Series):
+    key, name, emoji, rules = "c4", "To'rtlik", "🔴", "Ustunga tosh tashlang. 4 tasini qatorga tering! Ko'p raund yutgan — g'olib."
     SYM = ("🔴", "🟡")
     R, C, LINE_N = 6, 7, 4
     put = ()
-    ui = TicTacToe.ui
+    face = TicTacToe.face
 
-    def start(self):
-        self.b = [[None] * self.C for _ in range(self.R)]
+    def deal(self):
+        self.b, self.put = [[None] * self.C for _ in range(self.R)], ()
 
     def board(self):
         grid = "\n".join("".join(self.SYM[v] if v is not None else "⚪" for v in row) for row in self.b)
@@ -178,15 +251,15 @@ class ConnectFour(Game):
             self.turn ^= 1
 
 
-class Nim(Game):
+class Nim(Series):
     key, name, emoji, rules = "nim", "Gugurt", "🔥", "Navbat bilan 1–3 ta gugurt oling. Oxirgisini olgan yutqazadi!"
 
     took = ()  # oxirgi yurish: [[kim, nechta], ...]; kim = 2 — robot
 
-    def start(self):
-        self.n = 21
+    def deal(self):
+        self.n, self.took = 21, ()
 
-    def ui(self, i):
+    def face(self):
         return {"n": self.n, "took": self.took}
 
     def board(self):
@@ -211,14 +284,14 @@ class Nim(Game):
 
 
 class RoundGame(Game):
-    """Ikkalasi bir vaqtda tanlaydi, 3 ochkogacha."""
+    """Ikkalasi bir vaqtda tanlaydi, tanlangan ochkogacha."""
     turns = False
-    target = 3
+    LENS = POINTS
     buttons = []
     rnd, shown = 0, None  # nechanchi raund va oxirgi ochilgan raund (sayt animatsiyasi uchun)
 
     def ui(self, i):
-        return {"score": self.score, "target": self.target, "picked": [p is not None for p in self.pick],
+        return {"score": self.score, "target": self.length, "picked": [p is not None for p in self.pick],
                 "mine": self.pick[i] if i is not None else None, "rnd": self.rnd, "shown": self.shown}
 
     def start(self):
@@ -227,7 +300,7 @@ class RoundGame(Game):
     def board(self):
         lines = "\n".join(f"{'✅' if self.pick[k] is not None else '🤔'} {self.pname(k)} — <b>{self.score[k]}</b>"
                           for k in (0, 1))
-        text = f"🎯 {self.target} ochkogacha\n\n{lines}\n\n{self.last}\n{self.status()}"
+        text = f"🎯 {self.length} ochkogacha\n\n{lines}\n\n{self.last}\n{self.status()}"
         return text, [] if self.over else [self.buttons]
 
     def move(self, i, d):
@@ -247,7 +320,7 @@ class RoundGame(Game):
         self.last = self.describe(w)
         if w is not None:
             self.score[w] += 1
-            if self.score[w] == self.target:
+            if self.score[w] == self.length:
                 self.win(w)
 
     def choose(self, d):
@@ -258,7 +331,7 @@ class RoundGame(Game):
 
 
 class RPS(RoundGame):
-    key, name, emoji, rules = "rps", "Tosh-qaychi-qog'oz", "✊", "Yashirin tanlang! 3 ochko to'plagan yutadi."
+    key, name, emoji, rules = "rps", "Tosh-qaychi-qog'oz", "✊", "Yashirin tanlang! Kerakli ochkoni birinchi to'plagan yutadi."
     E = {"r": "✊", "p": "✋", "s": "✌️"}
     BEATS = {"r": "s", "s": "p", "p": "r"}
     buttons = [("✊ Tosh", "r"), ("✋ Qog'oz", "p"), ("✌️ Qaychi", "s")]
@@ -272,7 +345,7 @@ class RPS(RoundGame):
 
 
 class Dice(RoundGame):
-    key, name, emoji, rules = "dice", "Zar dueli", "🎲", "Ikkita zar tashlang, kattasi raundni oladi. 3 ochkogacha!"
+    key, name, emoji, rules = "dice", "Zar dueli", "🎲", "Ikkita zar tashlang, kattasi raundni oladi!"
     buttons = [("🎲 Tashlash", "roll")]
 
     def choose(self, d):
@@ -317,28 +390,59 @@ QUESTIONS = [
     ("Yer Quyosh atrofini necha kunda aylanib chiqadi?", "≈365", "≈30", "≈180", "≈730"),
     ("O'rgimchakning nechta oyog'i bor?", "8", "6", "10", "4"),
     ("Qaysi qit'a eng katta?", "Osiyo", "Afrika", "Yevropa", "Avstraliya"),
+    ("Yaponiya poytaxti qaysi shahar?", "Tokio", "Seul", "Pekin", "Osaka"),
+    ("Eng uzun daryolardan biri — Nil qaysi qit'ada?", "Afrika", "Osiyo", "Janubiy Amerika", "Yevropa"),
+    ("12 × 12 = ?", "144", "124", "154", "142"),
+    ("Bir kilogrammda necha gramm bor?", "1000", "100", "10 000", "500"),
+    ("Asal qaysi hasharotdan olinadi?", "Asalari", "Chumoli", "Kapalak", "Ninachi"),
+    ("Uchburchak ichki burchaklari yig'indisi?", "180°", "90°", "360°", "270°"),
+    ("Qaysi sayyora \"qizil sayyora\" deyiladi?", "Mars", "Venera", "Yupiter", "Neptun"),
+    ("Navro'z qaysi kuni nishonlanadi?", "21-mart", "1-mart", "8-mart", "1-aprel"),
+    ("Registon maydoni qaysi shaharda?", "Samarqand", "Buxoro", "Toshkent", "Qo'qon"),
+    ("Ichan qal'a qaysi shaharda joylashgan?", "Xiva", "Termiz", "Nukus", "Andijon"),
+    ("Odamda nechta barmoq bor (qo'l va oyoqda)?", "20", "10", "18", "24"),
+    ("Pingvinlar yovvoyi holda qayerda yashaydi?", "Antarktida", "Arktika", "Sibir", "Grenlandiya"),
+    ("Fransiya poytaxti qaysi shahar?", "Parij", "Rim", "London", "Madrid"),
+    ("Eyfel minorasi qaysi mamlakatda?", "Fransiya", "Italiya", "Germaniya", "Ispaniya"),
+    ("Suv necha gradusda qaynaydi (dengiz sathida)?", "100 °C", "90 °C", "120 °C", "80 °C"),
+    ("Bir sutkada necha soat bor?", "24", "12", "20", "48"),
+    ("O'simliklar qaysi gazni chiqaradi?", "Kislorod", "Azot", "Vodorod", "Geliy"),
+    ("Futbol o'yini necha daqiqa davom etadi?", "90", "60", "80", "100"),
+    ("Al-Xorazmiy nomidan qaysi so'z kelib chiqqan?", "Algoritm", "Geometriya", "Atom", "Robot"),
+    ("Eng tez uchadigan qush?", "Lochin", "Kaptar", "Burgut", "Qaldirg'och"),
+    ("Dunyodagi eng katta hayvon?", "Ko'k kit", "Fil", "Akula", "Jirafa"),
+    ("O'zbekiston bayrog'ida nechta yulduz bor?", "12", "10", "7", "15"),
+    ("Paxtadan nima olinadi?", "Mato", "Shisha", "Temir", "Yog'och"),
+    ("Bir asrda necha yil bor?", "100", "10", "1000", "50"),
+    ("Elektr lampochkani kim ixtiro qilgani bilan mashhur?", "Tomas Edison", "Albert Eynshteyn", "Isaak Nyuton", "Galileo Galiley"),
+    ("Misrdagi piramidalar kimlar uchun qurilgan?", "Fir'avnlar", "Askarlar", "Savdogarlar", "Dehqonlar"),
+    ("81 ning kvadrat ildizi?", "9", "8", "7", "18"),
+    ("Qaysi hayvon rangini o'zgartira oladi?", "Xameleyon", "Toshbaqa", "Quyon", "Bo'ri"),
+    ("Orol dengizi qaysi mintaqada?", "Markaziy Osiyo", "Yevropa", "Afrika", "Avstraliya"),
+    ("Bir chorakda (o'quv yili emas, yil choragi) necha oy bor?", "3", "4", "2", "6"),
 ]
 
 
 class Quiz(Game):
-    key, name, emoji, rules = "quiz", "Viktorina", "🧠", "Kim birinchi to'g'ri javob bersa — ochko o'shaniki! 7 ta savol."
+    key, name, emoji, rules = "quiz", "Viktorina", "🧠", "Kim birinchi to'g'ri javob bersa — ochko o'shaniki!"
     turns = False
-    total = 7
+    LENS = ASKS
     prev, at, picks = None, 0, {}
 
     def start(self):
         self.qs = self.make_qs()
-        self.n, self.score, self.lives = 0, [0, 0], 3
+        self.n, self.score = 0, [0, 0]
+        self.lives = self.full = 3 + self.length // 10  # savol ko'p bo'lsa, jon ham ko'proq (faqat sherik rejimida)
         self.ask()
         self.at = time.time() + 2.5
 
     def ui(self, i):
-        return {"n": self.n, "total": self.total, "score": self.score, "lives": self.lives if self.coop else None,
+        return {"n": self.n, "total": self.length, "score": self.score, "lives": self.lives if self.coop else None, "full": self.full,
                 "q": None if self.over else self.qs[self.n][0], "opts": self.opts, "at": self.at,
                 "locked": sorted(self.locked), "mine": self.picks.get(i), "prev": self.prev}
 
     def make_qs(self):
-        return random.sample(QUESTIONS, self.total)
+        return random.sample(QUESTIONS, self.length)
 
     def ask(self):
         q = self.qs[self.n]
@@ -354,7 +458,7 @@ class Quiz(Game):
     def next(self):
         self.reveal()
         self.n += 1
-        if self.n == self.total:
+        if self.n == self.length:
             self.end()
         else:
             self.ask()
@@ -369,7 +473,7 @@ class Quiz(Game):
     def board(self):
         text = self.scores() + "\n\n"
         if not self.over:
-            text += f"❓ <b>Savol {self.n + 1}/{self.total}</b>\n{self.qs[self.n][0]}\n\n"
+            text += f"❓ <b>Savol {self.n + 1}/{self.length}</b>\n{self.qs[self.n][0]}\n\n"
         text += f"{self.last}\n{self.status()}"
         rows = [] if self.over else [[(o, f"a{k}:{self.n}") for k, o in enumerate(self.opts[r:r + 2], r)] for r in (0, 2)]
         return text, rows
@@ -419,10 +523,10 @@ def math_q():
 
 
 class MathRace(Quiz):
-    key, name, emoji, rules = "math", "Matematik poyga", "➕", "Misolni birinchi bo'lib yeching! 7 ta misol."
+    key, name, emoji, rules = "math", "Matematik poyga", "➕", "Misolni birinchi bo'lib yeching!"
 
     def make_qs(self):
-        return [math_q() for _ in range(self.total)]
+        return [math_q() for _ in range(self.length)]
 
 
 ACTS = {"atk": "⚔️ Hujum", "pow": "💥 Kuchli zarba", "def": "🛡 Himoya", "heal": "💚 Davolash"}
@@ -445,21 +549,23 @@ def strike(d):
 
 
 class Duel(Game):
-    key, name, emoji, rules = "duel", "Jang", "⚔️", "Navbat bilan hujum qiling. Kuchli zarba xato ketishi mumkin. Davolash — 3 marta."
+    key, name, emoji, rules = "duel", "Jang", "⚔️", "Navbat bilan hujum qiling. Kuchli zarba xato ketishi mumkin, davolash cheklangan."
+    LENS = ("❤️ Jon miqdori", "jon", (100, 150, 200, 300, 400, 500), 150)
 
     def start(self):
-        self.hp, self.guard, self.heals = [100, 100], [False, False], [3, 3]
+        n = 3 * self.length // 100
+        self.hp, self.guard, self.heals = [self.length] * 2, [False, False], [n, n]
         self.last = "🔔 Jang boshlandi!"
 
     ev = None  # oxirgi zarba (sayt animatsiyasi uchun)
 
     def ui(self, i):
-        return {"hp": self.hp, "guard": self.guard, "heals": self.heals, "ev": self.ev}
+        return {"hp": self.hp, "full": self.length, "guard": self.guard, "heals": self.heals, "ev": self.ev}
 
     def board(self):
         lines = "\n\n".join(
             f"{'👉 ' if self.turn == k and not self.over else ''}<b>{self.pname(k)}</b> {'🛡' if self.guard[k] else ''}\n"
-            f"{bar(self.hp[k])} {self.hp[k]}❤️  💚×{self.heals[k]}" for k in (0, 1))
+            f"{bar(self.hp[k], self.length)} {self.hp[k]}❤️  💚×{self.heals[k]}" for k in (0, 1))
         rows = [] if self.over else [[(ACTS["atk"], "atk"), (ACTS["pow"], "pow")], [(ACTS["def"], "def"), (ACTS["heal"], "heal")]]
         return f"{lines}\n\n{self.last}\n{self.status()}", rows
 
@@ -472,7 +578,7 @@ class Duel(Game):
             if not self.heals[i]:
                 return "Davolash tugagan 😬"
             v = random.randint(12, 20)
-            self.hp[i] = min(100, self.hp[i] + v)
+            self.hp[i] = min(self.length, self.hp[i] + v)
             self.heals[i] -= 1
             self.ev = {"by": i, "act": d, "heal": v}
             self.last = f"💚 {me} +{v} HP tikladi"
@@ -495,12 +601,13 @@ class Duel(Game):
 
 class Memory(Game):
     key, name, emoji, rules = "memvs", "Juftlik dueli", "🃏", "Ikki karta oching. Juftini topsangiz — yana yurasiz. Ko'p juft topgan yutadi!"
-    CARDS = ["🍎", "🍌", "🍇", "🍓", "🍒", "🍉", "🥝", "🍍"]
+    LENS = ("🃏 Nechta juft", "juft", (6, 8, 10, 12, 15, 18), 10)
+    CARDS = ["🍎", "🍌", "🍇", "🍓", "🍒", "🍉", "🥝", "🍍", "🍋", "🥕", "🌽", "🍄", "🧀", "🍩", "🍕", "🍔", "🍭", "🥑"]
     limit = None
     pair2 = None  # oxirgi ochilgan ikki karta: sayt ularni ko'rsatib, mos kelmasa o'zi yopadi
 
     def ui(self, i):
-        up = [k in self.found or k in self.open or self.over for k in range(16)]
+        up = [k in self.found or k in self.open or self.over for k in range(2 * self.length)]
         return {"cards": [c if u else None for c, u in zip(self.cards, up)], "found": sorted(self.found), "open": self.open,
                 "score": self.score, "moves": self.moves, "limit": self.limit, "pair": self.pair2}
 
@@ -510,14 +617,15 @@ class Memory(Game):
             self.open = []
 
     def start(self):
-        self.cards = random.sample(self.CARDS * 2, 16)
+        self.cards = random.sample(self.CARDS[:self.length] * 2, 2 * self.length)
         self.found, self.open, self.score, self.moves = set(), [], [0, 0], 0
 
     def board(self):
+        w = 4 if self.length < 11 else 6
         rows = [[(self.cards[k] if k in self.found or k in self.open or self.over else "❔", f"m{k}")
-                 for k in range(r, r + 4)] for r in range(0, 16, 4)]
+                 for k in range(r, r + w)] for r in range(0, 2 * self.length, w)]
         if self.coop:
-            top = f"🤝 {self.pname(0)} + {self.pname(1)}\n🔁 Urinishlar: <b>{self.moves}/{self.limit}</b>   ✨ Juftlar: <b>{len(self.found) // 2}/8</b>"
+            top = f"🤝 {self.pname(0)} + {self.pname(1)}\n🔁 Urinishlar: <b>{self.moves}/{self.limit}</b>   ✨ Juftlar: <b>{len(self.found) // 2}/{self.length}</b>"
         else:
             top = "\n".join(f"👤 {self.pname(k)} — <b>{self.score[k]}</b> juft" for k in (0, 1))
         return f"{top}\n\n{self.last}\n{self.status()}", rows
@@ -526,7 +634,7 @@ class Memory(Game):
         if e := self.need_turn(i):
             return e
         k = int(d[1:])
-        if not 0 <= k < 16:
+        if not 0 <= k < 2 * self.length:
             raise ValueError(d)
         self.hide()
         if k in self.found or k in self.open:
@@ -542,7 +650,7 @@ class Memory(Game):
             self.open = []
             self.score[i] += 1
             self.last = f"✨ {self.pname(i)} juft topdi: {self.cards[a]}"
-            if len(self.found) == 16:
+            if len(self.found) == 2 * self.length:
                 self.end()
         else:
             self.last = "🙈 Mos kelmadi"
@@ -558,21 +666,23 @@ class Memory(Game):
 # ───────────────────────── SHERIK BO'LIB ─────────────────────────
 
 class MemoryCoop(Memory):
-    key, name, emoji, rules = "memco", "Juftlik jamoasi", "🧩", "Birgalikda 8 juftni 18 urinishda toping!"
+    key, name, emoji, rules = "memco", "Juftlik jamoasi", "🧩", "Hamma juftni birga toping, urinishlar soni cheklangan!"
     coop = True
-    limit = 18
+
+    def start(self):
+        super().start()
+        self.limit = self.length * 9 // 4
 
     def end(self):
         self.team(True)
 
 
 class QuizCoop(Quiz):
-    key, name, emoji, rules = "quizco", "Jamoa viktorinasi", "🎓", "Birga javob bering! 3 ta ❤️ bor, xato — bitta ❤️ ketadi."
+    key, name, emoji, rules = "quizco", "Jamoa viktorinasi", "🎓", "Birga javob bering! Har bir xato — bitta ❤️ ketadi."
     coop = True
-    total = 8
 
     def scores(self):
-        return f"🤝 {self.pname(0)} + {self.pname(1)}\n❤️ Jon: {'❤️' * self.lives}{'🖤' * (3 - self.lives)}   ⭐ Ball: <b>{sum(self.score)}</b>"
+        return f"🤝 {self.pname(0)} + {self.pname(1)}\n❤️ Jon: {'❤️' * self.lives}{'🖤' * (self.full - self.lives)}   ⭐ Ball: <b>{sum(self.score)}</b>"
 
     def move(self, i, d):
         k = self.answer(d)
@@ -601,22 +711,23 @@ class QuizCoop(Quiz):
 class Boss(Game):
     key, name, emoji, rules = "boss", "Boss jangi", "🐉", "Ikkalangiz birga Ajdarni yenging! Sherigingizni davolang, qalqon qo'ying."
     coop = True
-    BOSS = 220
+    LENS = Duel.LENS
 
     def start(self):
-        self.hp, self.boss, self.heals, self.shield, self.t = [100, 100], self.BOSS, 4, False, 0
+        self.big = self.length * 11 // 5  # ajdarning to'liq joni
+        self.hp, self.boss, self.heals, self.shield, self.t = [self.length] * 2, self.big, self.length // 25, False, 0
         self.last = "🐉 Ajdar uyg'ondi!"
 
     ev = None
 
     def ui(self, i):
-        return {"hp": self.hp, "boss": self.boss, "max": self.BOSS, "heals": self.heals, "shield": self.shield, "ev": self.ev}
+        return {"hp": self.hp, "full": self.length, "boss": self.boss, "max": self.big, "heals": self.heals, "shield": self.shield, "ev": self.ev}
 
     def board(self):
         lines = "\n".join(
-            f"{'👉 ' if self.turn == k and not self.over else ''}<b>{self.pname(k)}</b>  {bar(self.hp[k], n=8)} {self.hp[k]}❤️"
+            f"{'👉 ' if self.turn == k and not self.over else ''}<b>{self.pname(k)}</b>  {bar(self.hp[k], self.length, 8)} {self.hp[k]}❤️"
             + (" 💀" if not self.hp[k] else "") for k in (0, 1))
-        text = (f"🐉 <b>Ajdar</b> {bar(self.boss, self.BOSS)} {self.boss}\n\n{lines}\n\n"
+        text = (f"🐉 <b>Ajdar</b> {bar(self.boss, self.big)} {self.boss}\n\n{lines}\n\n"
                 f"💚 Davolash: ×{self.heals}   {'🛡 Qalqon faol' if self.shield else ''}\n\n{self.last}\n{self.status()}")
         rows = [] if self.over else [[(ACTS["atk"], "atk"), (ACTS["pow"], "pow")],
                                      [("🛡 Qalqon", "def"), ("💚 Sherikni davolash", "heal")]]
@@ -630,7 +741,7 @@ class Boss(Game):
             if not self.heals:
                 return "Davolash tugagan 😬"
             v = 30 if not self.hp[j] else random.randint(18, 28)
-            self.hp[j] = min(100, self.hp[j] + v)
+            self.hp[j] = min(self.length, self.hp[j] + v)
             self.heals -= 1
             self.ev = {"by": i, "act": d, "heal": v}
             log = f"💚 {me} sherigini +{v} davoladi"
@@ -787,7 +898,7 @@ class RoundCoop:
 
     def board(self):
         lines = "\n".join(f"{'✅' if self.pick[k] is not None else '🤔'} {self.pname(k)}" for k in (0, 1))
-        text = (f"🎯 {self.target} ochkogacha\n🤝 Jamoa — <b>{self.score[0]}</b>   🤖 Robot — <b>{self.score[1]}</b>\n\n"
+        text = (f"🎯 {self.length} ochkogacha\n🤝 Jamoa — <b>{self.score[0]}</b>   🤖 Robot — <b>{self.score[1]}</b>\n\n"
                 f"{lines}\n\n{self.last}\n{self.status()}")
         return text, [] if self.over else [self.buttons]
 
@@ -795,13 +906,12 @@ class RoundCoop:
         self.score[0] += team
         self.score[1] += robot
         a, b = self.score
-        if max(a, b) >= self.target and a != b:  # 5:5 bo'lsa — hal qiluvchi raund
+        if max(a, b) >= self.length and a != b:  # teng bo'lsa — hal qiluvchi raund
             self.team(a > b)
 
 
 class RPSCoop(RoundCoop, RPS):
-    key, name, emoji, rules = "rpsco", "Robotga qarshi", "🦾", "Ikkalangiz robot bilan bir vaqtda o'ynaysiz: kim robotni yutsa — jamoaga ochko. 5 ochkogacha!"
-    target = 5
+    key, name, emoji, rules = "rpsco", "Robotga qarshi", "🦾", "Ikkalangiz robot bilan bir vaqtda o'ynaysiz: kim robotni yutsa — jamoaga ochko!"
 
     def settle(self):
         bot = random.choice("rps")
@@ -825,7 +935,7 @@ class DiceCoop(RoundCoop, Dice):
 
 
 class MathCoop(QuizCoop):
-    key, name, emoji, rules = "mathco", "Matematik jamoa", "🧮", "Misollarni birga yeching! 3 ta ❤️ bor, xato — bitta ❤️ ketadi."
+    key, name, emoji, rules = "mathco", "Matematik jamoa", "🧮", "Misollarni birga yeching! Har bir xato — bitta ❤️ ketadi."
     make_qs = MathRace.make_qs
 
 
@@ -836,7 +946,11 @@ class Live(Game):
     turns = False
     live = True
     unit = ""
-    max_time, worst = 75, 0  # soniya; chiqib ketgan o'yinchiga beriladigan natija
+    worst = 0  # chiqib ketgan o'yinchiga beriladigan natija
+
+    def limit(self):
+        """Shuncha soniyadan keyin tugatmagan o'yinchi kutilmaydi."""
+        return self.length * 60 + 20
 
     def start(self):
         self.seed = random.randint(1, 10 ** 9)
@@ -857,7 +971,7 @@ class Live(Game):
         self.decide(*self.res)
 
     def move(self, i, d):
-        if d == "timeout" and time.time() > self.t0 + self.max_time:
+        if d == "timeout" and time.time() > self.t0 + self.limit():
             return self.timeout()
         if self.res[i] is not None or not d.startswith("done:"):
             return
@@ -872,79 +986,82 @@ class Live(Game):
         self.draw() if a == b else self.win(0 if a > b else 1)
 
 
+class Together:
+    """Sherik rejimi: ikkalasining natijasi birga goal() ga yetsa — yutuq."""
+    coop = True
+
+    def decide(self, a, b):
+        need = self.goal(self.length)
+        self.team(a + b >= need)
+        self.result += f"\n⭐ Jami: <b>{a + b:g}</b> / {need}{self.unit}"
+
+
 class Race(Live):
-    key, name, emoji, rules = "race", "3D Poyga", "🏎️", "3 aylana! Gaz, rul va nitro — hammasi qo'lingizda. Sariq chiziqlar nitro bakini to'ldiradi."
+    key, name, emoji, rules = "race", "3D Poyga", "🏎️", "Gaz, rul va nitro — hammasi qo'lingizda. Sariq chiziqlar nitro bakini to'ldiradi, marraga birinchi yeting!"
     unit = " s"
-    max_time, worst = 240, 999
+    worst = 9999
+    LENS = ("🏁 Necha aylana", "aylana", (1, 2, 3, 5, 7, 10, 15, 20), 5)
+
+    def limit(self):
+        return self.length * 80
 
     def decide(self, a, b):  # kam vaqt yutadi
         self.draw() if a == b else self.win(0 if a < b else 1)
 
 
 class Space(Live):
-    key, name, emoji, rules = "space", "Kosmik jang", "🚀", "60 soniya asteroidlarni o'zingiz otib tushiring, qurol qizib ketmasin. Ko'p ochko yig'gan yutadi!"
+    key, name, emoji, rules = "space", "Kosmik jang", "🚀", "Asteroidlarni o'zingiz otib tushiring, qurol qizib ketmasin. Ko'p ochko yig'gan yutadi!"
     unit = " ochko"
 
 
-class SpaceCoop(Space):
-    key, name, emoji, rules = "spaceco", "Kosmik jamoa", "🛸", "Birgalikda 60 soniyada 1500 ochko yig'ing!"
-    coop = True
-    TARGET = target = 1500
-
-    def decide(self, a, b):
-        self.team(a + b >= self.TARGET)
-        self.result += f"\n⭐ Jami: <b>{a + b:g}</b> / {self.TARGET}"
+class SpaceCoop(Together, Space):
+    key, name, emoji, rules = "spaceco", "Kosmik jamoa", "🛸", "Ikkalangiz birga {} ochko yig'ing!"
+    RATE = 1200
 
 
 class Tank(Live):
-    key, name, emoji, rules = "tank", "3D Tanklar", "💥", "Arenada raqib tankini yo'q qiling! 2 daqiqa, ko'p jon qolgan yutadi."
+    key, name, emoji, rules = "tank", "3D Tanklar", "💥", "Arenada raqib tankini yo'q qiling! Vaqt ko'p bo'lsa, zirh ham qalinroq. Ko'p jon qolgan yutadi."
     dim, file = "3D", "tank"
     unit = " HP"
-    max_time = 150
 
 
 class Stack(Live):
-    key, name, emoji, rules = "stack", "3D Minora", "🧱", "Bloklarni aniq tushiring — eng baland minora yutadi!"
+    key, name, emoji, rules = "stack", "3D Minora", "🧱", "Bloklarni aniq tushiring! Adashsangiz 3 qavat qulaydi. Vaqt tugaguncha eng baland minora yutadi."
     dim, file = "3D", "stack"
     unit = " qavat"
-    max_time = 300
 
 
-class StackCoop(Stack):
-    key, name, emoji, rules = "stackco", "Minora jamoasi", "🏗️", "Ikkalangiz birga jami 50 qavat quring!"
-    coop = True
-    TARGET = 50
-
-    def decide(self, a, b):
-        self.team(a + b >= self.TARGET)
-        self.result += f"\n🧱 Jami: <b>{a + b:g}</b> / {self.TARGET} qavat"
+class StackCoop(Together, Stack):
+    key, name, emoji, rules = "stackco", "Minora jamoasi", "🏗️", "Ikkalangiz birga jami {} qavat quring!"
+    RATE = 45
 
 
 class Runner(Live):
-    key, name, emoji, rules = "run", "Parkur poyga", "🏃", "90 soniya yuguring va sakrang, tanga yig'ing. Yiqilsangiz — vaqt yo'qotasiz. Kim uzoqqa borsa — yutadi!"
+    key, name, emoji, rules = "run", "Parkur poyga", "🏃", "Yuguring va sakrang, tanga yig'ing. Yiqilsangiz — vaqt yo'qotasiz. Kim uzoqqa borsa — yutadi!"
     dim, file = "2D", "runner"
     unit = " m"
-    max_time = 130
 
 
 class Base(Live):
     key, name, emoji, rules = "base", "Baza mudofaasi", "🏰", "Minoralar quring, tangalarni yig'ing, qal'a to'pini oting va raqibga dushman yuboring!"
     dim, file = "2D", "base"
     unit = " ball"
-    max_time = 330
-    WIN = 1001  # 10 to'lqin × 100 + kamida 1 jon
+    LENS = ("🌊 Nechta to'lqin", "to'lqin", (5, 10, 15, 20, 25, 30), 15)
+
+    def limit(self):
+        return self.length * 20 + 130  # base.js dagi MAXT bilan bir xil
 
 
 class BaseCoop(Base):
-    key, name, emoji, rules = "baseco", "Baza ittifoqi", "🛡️", "Ikkalangiz 10 to'lqinga dosh bering! Sherigingizga oltin yuboring, qal'asini ta'mirlang."
+    key, name, emoji, rules = "baseco", "Baza ittifoqi", "🛡️", "Ikkalangiz hamma to'lqinga dosh bering! Sherigingizga oltin yuboring, qal'asini ta'mirlang."
     coop = True
 
-    def decide(self, a, b):
-        self.team(min(a, b) >= self.WIN)
+    def decide(self, a, b):  # har to'lqin 100 ball + qolgan jon
+        self.team(min(a, b) > 100 * self.length)
 
 
 class RaceCoop(Race):
-    key, name, emoji, rules = "raceco", "Jamoa poygasi", "🚓", "Ikkalangiz ham 3 aylanani oltin vaqtdan tez bosing! (100% dan kam bo'lsin)"
+    key, name, emoji, rules = "raceco", "Jamoa poygasi", "🚓", "Ikkalangiz ham marraga oltin vaqtdan tez yeting! (100% dan kam bo'lsin)"
     coop = True
     unit = "% oltin vaqt"
 
@@ -952,69 +1069,66 @@ class RaceCoop(Race):
         self.team(max(a, b) <= 100)
 
 
-class TankCoop(Tank):
-    key, name, emoji, rules = "tankco", "Tank jamoasi", "🪖", "Birga dushman tanklari to'lqinlarini yo'q qiling! Jami 20 ta — g'alaba."
-    coop = True
+class TankCoop(Together, Tank):
+    key, name, emoji, rules = "tankco", "Tank jamoasi", "🪖", "Birga dushman tanklari to'lqinlarini yo'q qiling! Jami {} ta — g'alaba."
     unit = " ta"
-    TARGET = 20
-
-    def decide(self, a, b):
-        self.team(a + b >= self.TARGET)
-        self.result += f"\n💥 Jami: <b>{a + b:g}</b> / {self.TARGET} ta tank"
+    RATE = 10
 
 
-class RunnerCoop(Runner):
-    key, name, emoji, rules = "runco", "Parkur jamoasi", "🧗", "Ikkalangiz birga jami 2000 metr yuguring!"
-    coop = True
-    TARGET = target = 2000
-
-    def decide(self, a, b):
-        self.team(a + b >= self.TARGET)
-        self.result += f"\n🏃 Jami: <b>{a + b:g}</b> / {self.TARGET} m"
+class RunnerCoop(Together, Runner):
+    key, name, emoji, rules = "runco", "Parkur jamoasi", "🧗", "Ikkalangiz birga jami {} metr yuguring!"
+    RATE = 1300
 
 
-def timed(key, dim, name, emoji, rules, co_name, co_emoji, co_rules, unit, target, max_time):
-    """Vaqtga o'ynaladigan juftlik: raqib rejimida ko'p ochko yutadi, sherik rejimida ikkalasi birga target'ga yetadi."""
-    a = type(key.title(), (Live,), dict(key=key, dim=dim, file=key, name=name, emoji=emoji, rules=rules, unit=unit, max_time=max_time))
-
-    def decide(self, x, y):
-        self.team(x + y >= target)
-        self.result += f"\n{emoji} Jami: <b>{x + y:g}</b> / {target}{unit}"
-    b = type(key.title() + "Coop", (a,), dict(key=key + "co", name=co_name, emoji=co_emoji, rules=co_rules.format(target), coop=True,
-                                              target=target, decide=decide))
+def timed(key, dim, name, emoji, rules, co_name, co_emoji, co_rules, unit, rate, lens=TIME):
+    """Vaqtga o'ynaladigan juftlik: raqib rejimida ko'p ochko yutadi, sherik rejimida ikkalasi birga maqsadga yetadi (daqiqasiga rate)."""
+    a = type(key.title(), (Live,), dict(key=key, dim=dim, file=key, name=name, emoji=emoji, rules=rules, unit=unit, LENS=lens))
+    b = type(key.title() + "Coop", (Together, a), dict(key=key + "co", name=co_name, emoji=co_emoji, rules=co_rules, RATE=rate))
     globals().update({c.__name__: c for c in (a, b)})  # bazaga pickle bilan saqlanadi — klass modul ichida nomi bilan topilishi shart
     return a, b
 
 
-# yangi o'yinlar: public/<key>.js (max_time = o'yin vaqti + 20 s)
+# yangi o'yinlar: public/<key>.js
 SHOPS = {  # doimiy "o'z biznesim" rejimi bor o'yinlar: [nomi, izohi]; saqlangan puli bazada "<o'yin>:<odam>" kalitida
     "pizza": ["Mening pitseriyam", "Doimiy o'yin: pul yig'ing, yangi masalliq, pech va bezaklar oling. Hammasi saqlanib qoladi."],
+    "burger": ["Mening burgerxonam", "Doimiy o'yin: burger soting, yangi masalliq, keng plita va bezaklar oling. Hammasi saqlanib qoladi."],
+    "osh": ["Mening oshxonam", "Doimiy o'yin: osh damlab soting, katta qozon, yangi qo'shimcha va bezaklar oling. Hammasi saqlanib qoladi."],
+    "magazin": ["Mening magazinim", "Doimiy o'yin: kassada savdo qiling, yangi tovar, kuchli skaner va bezaklar oling. Hammasi saqlanib qoladi."],
+    "hotel": ["Mening mehmonxonam", "Doimiy o'yin: xonalarni tayyorlab mehmon kuting, yangi xona, qulaylik va bezaklar oling. Hammasi saqlanib qoladi."],
     "moyka": ["Mening avtomoykam", "Doimiy o'yin: iflos mashinalarni yuving, kuchli nasos va yangi uskunalar oling. Hammasi saqlanib qoladi."],
     "kabob": ["Mening shashlikxonam", "Doimiy o'yin: shashlik soting, yangi go'sht, katta mangal va bezaklar oling. Hammasi saqlanib qoladi."],
     "kulol": ["Mening ustaxonam", "Doimiy o'yin: loydan idish yasab soting, yangi bo'yoq va pech oling. Hammasi saqlanib qoladi."],
 }
 
 TIMED = [
-    timed("pizza", "3D", "3D Pitseriya", "🍕", "Xamirni yoying, sousni surting, pechga o'zingiz suring va soting! 150 soniyada kim ko'p pul topadi?",
-          "Oshpazlar jamoasi", "👨‍🍳", "Ikkalangiz birga {} ming so'mlik pitsa soting!", " ming", 300, 170),
-    timed("kabob", "3D", "3D Shashlikxona", "🍢", "Sixga o'zingiz tering, tuzlang, cho'g'ni yelpib aylantirib pishiring! 150 soniyada kim ko'p pul topadi?",
-          "Mangal jamoasi", "🔥", "Ikkalangiz birga {} ming so'mlik shashlik soting!", " ming", 300, 170),
-    timed("moyka", "3D", "3D Avtomoyka", "🚿", "Iflos mashinani suv, ko'pik va gubka bilan yaltirating! 150 soniyada kim ko'p pul topadi?",
-          "Moykachilar jamoasi", "🧽", "Ikkalangiz birga {} ming so'mlik mashina yuving!", " ming", 400, 170),
-    timed("kulol", "3D", "3D Kulolchilik", "🏺", "Loyni charxda barmoq bilan shakllantiring, bo'yang va xumdonda pishiring! 150 soniyada kim ko'p pul topadi?",
-          "Kulollar jamoasi", "🎨", "Ikkalangiz birga {} ming so'mlik idish yasab soting!", " ming", 200, 170),
+    timed("pizza", "3D", "3D Pitseriya", "🍕", "Xamirni yoying, sousni surting, pechga o'zingiz suring va soting! Kim ko'p pul topadi?",
+          "Oshpazlar jamoasi", "👨‍🍳", "Ikkalangiz birga {} ming so'mlik pitsa soting!", " ming", 120, LONG),
+    timed("burger", "3D", "3D Burgerxona", "🍔", "Kotletni bosib qovuring, ag'daring, qatlamlarni aniq tashlab tering! Kim ko'p pul topadi?",
+          "Burger jamoasi", "🍟", "Ikkalangiz birga {} ming so'mlik burger soting!", " ming", 110, LONG),
+    timed("osh", "3D", "3D Oshxona", "🍚", "Zirvak qovuring, sabzi to'g'rang, guruch yoyib damlang va laganga suzing! Kim ko'p pul topadi?",
+          "Oshpazlar to'yi", "🫕", "Ikkalangiz birga {} ming so'mlik osh soting!", " ming", 90, LONG),
+    timed("kabob", "3D", "3D Shashlikxona", "🍢", "Sixga o'zingiz tering, tuzlang, cho'g'ni yelpib aylantirib pishiring! Kim ko'p pul topadi?",
+          "Mangal jamoasi", "🔥", "Ikkalangiz birga {} ming so'mlik shashlik soting!", " ming", 120, LONG),
+    timed("magazin", "3D", "3D Magazin", "🛒", "Tovarni skanerlang, tarozida torting, xaltaga to'g'ri joylang va qaytim bering! Kim ko'p savdo qiladi?",
+          "Kassirlar jamoasi", "🧾", "Ikkalangiz birga {} ming so'mlik savdo qiling!", " ming", 120, LONG),
+    timed("hotel", "3D", "3D Mehmonxona", "🏨", "Xonani tozalang, choyshabni barmoq bilan tekislang, so'ralgan narsalarni qo'yib, kalitni bering! Kim ko'p topadi?",
+          "Mehmondo'stlar jamoasi", "🛎️", "Ikkalangiz birga {} ming so'mlik mehmon joylashtiring!", " ming", 100, LONG),
+    timed("moyka", "3D", "3D Avtomoyka", "🚿", "Iflos mashinani suv, ko'pik va gubka bilan yaltirating! Kim ko'p pul topadi?",
+          "Moykachilar jamoasi", "🧽", "Ikkalangiz birga {} ming so'mlik mashina yuving!", " ming", 160, LONG),
+    timed("kulol", "3D", "3D Kulolchilik", "🏺", "Loyni charxda barmoq bilan shakllantiring, bo'yang va xumdonda pishiring! Kim ko'p pul topadi?",
+          "Kulollar jamoasi", "🎨", "Ikkalangiz birga {} ming so'mlik idish yasab soting!", " ming", 80, LONG),
     timed("hoop", "3D", "3D Basketbol", "🏀", "To'pni torting va savatga oting! Toza tushsa 3 ochko, ketma-ket tushsa — olov 🔥",
-          "Basket jamoasi", "⛹️", "Birgalikda 60 soniyada {} ochko to'plang!", " ochko", 70, 80),
-    timed("zombi", "3D", "3D Zombi", "🧟", "Bir barmoq yuradi, ikkinchisi otadi! 80 soniyada kim ko'p zombini yo'q qiladi?",
-          "Zombi ovchilari", "🔦", "Yelkama-yelka turib {} ochkolik zombini yo'q qiling!", " ochko", 160, 100),
+          "Basket jamoasi", "⛹️", "Ikkalangiz birga {} ochko to'plang!", " ochko", 70),
+    timed("zombi", "3D", "3D Zombi", "🧟", "Bir barmoq yuradi, ikkinchisi otadi! Kim ko'p zombini yo'q qiladi?",
+          "Zombi ovchilari", "🔦", "Yelkama-yelka turib {} ochkolik zombini yo'q qiling!", " ochko", 120),
     timed("plane", "3D", "3D Samolyot", "✈️", "Halqalar turbo yig'adi, uni o'zingiz yoqasiz — ochko ikki barobar. To'siqlarga urilmang.",
-          "Qanotdoshlar", "🛩️", "Ikkalangiz halqalardan jami {} ochko yig'ing!", " ochko", 1000, 90),
+          "Qanotdoshlar", "🛩️", "Ikkalangiz halqalardan jami {} ochko yig'ing!", " ochko", 850),
     timed("snake", "2D", "Ilon jangi", "🐍", "Sharchalarni yeb kattalashing, ⚡ bilan tezlashing, birovning tanasiga urilmang! Eng uzun ilon yutadi.",
-          "Ilonlar jamoasi", "🐲", "Ikkala ilon birga {} uzunlikka yeting!", "", 220, 95),
+          "Ilonlar jamoasi", "🐲", "Ikkala ilon birga {} uzunlikka yeting!", "", 0),
     timed("slice", "2D", "Meva kesar", "🍉", "Mevalarni barmoq bilan kesing, bombaga tegmang! 3 tasini birdan kessangiz — kombo.",
-          "Mevazor jamoasi", "🥝", "Birgalikda 60 soniyada {} ochkolik meva kesing!", " ochko", 220, 80),
+          "Mevazor jamoasi", "🥝", "Ikkalangiz birga {} ochkolik meva kesing!", " ochko", 220),
     timed("hop", "2D", "Osmonga sakra", "🐸", "Barmoqni tortib qo'yib yuboring — qurbaqa otiladi. Kim balandroq chiqadi?",
-          "Bulut jamoasi", "☁️", "Ikkalangiz jami {} metr balandlikka chiqing!", " m", 500, 95),
+          "Bulut jamoasi", "☁️", "Ikkalangiz jami {} metr balandlikka chiqing!", " m", 300),
 ]
 
 for _g, _d, _f in ((Race, "3D", "race"), (Space, "2D", "space")):
@@ -1027,3 +1141,4 @@ PAIRS = TIMED + [(Race, RaceCoop), (Tank, TankCoop), (Stack, StackCoop), (Runner
 for _a, _b in PAIRS:
     _a.pair, _b.pair = _b.key, _a.key
 GAMES = {g.key: g for pair in PAIRS for g in pair}
+GAMES["snakeco"].goal = staticmethod(lambda n: round(60 + 110 * n ** .5))  # urilganda yarmi yo'qoladi: uzunlik vaqtga teng o'smaydi

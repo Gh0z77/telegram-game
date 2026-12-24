@@ -44,6 +44,9 @@ def tg_user(init_data):
     return u if u.get("id") else None
 
 
+PIDS = {}  # xona → o'yinchilar id'lari: iliq serverda hammasi bazaga bitta murojaatda o'qiladi (tezroq va Upstash limitini tejaydi)
+
+
 def rt_keys(rid, g):
     return [f"rt:{rid}:{p[0]}" for p in g.players]
 
@@ -56,9 +59,9 @@ def state(rid, g, pid, after=0, chat_raw=None, rts=()):
             for m in map(json.loads, chat_raw or []) if m["id"] > after]
     return {"room": rid, "game": g.key, "me": g.idx(pid), "ready": g.ready, "over": g.over, "winners": g.winners,
             "players": [p[1] for p in g.players], "text": text, "rows": rows, "chat": chat, "now": time.time(),
-            "v": g.v, "turn": g.turn if g.turns and g.ready and not g.over else None, "result": g.result,
+            "len": g.length, "v": g.v, "turn": g.turn if g.turns and g.ready and not g.over else None, "result": g.result,
             "ui": g.ui(g.idx(pid)) if g.ready and not g.live else None,
-            "live": {"seed": g.seed, "t0": g.t0, "res": g.res} if g.live and g.ready else None,
+            "live": {"seed": g.seed, "t0": g.t0, "res": g.res, "target": g.goal(g.length)} if g.live and g.ready else None,
             "rt": [json.loads(v) if v else None for v in rts]}
 
 
@@ -74,14 +77,15 @@ def handle(b):
     op = b.get("op")
     if op == "list":
         return {"db_missing": db.MISSING, "games": [{"key": k, "name": g.name, "emoji": g.emoji, "rules": g.rules, "coop": g.coop, "live": g.live,
-                           "dim": getattr(g, "dim", ""), "file": getattr(g, "file", ""), "pair": g.pair, "own": SHOPS.get(k), "target": getattr(g, "target", 0)} for k, g in GAMES.items()]}
+                           "dim": getattr(g, "dim", ""), "file": getattr(g, "file", ""), "pair": g.pair, "own": SHOPS.get(k),
+                           "len": g.LENS, "goals": [g.goal(n) for n in g.LENS[2]]} for k, g in GAMES.items()]}
     if op == "top":
         return {"top": db.top(20)}
     if op == "judge":  # kompyuter bilan mashq: natijani o'yinning o'z qoidasi bilan hisoblaymiz (reytingga yozilmaydi)
         cls = GAMES.get(b.get("game"))
         if not cls or not cls.live:
             raise Bad("game")
-        g = cls([("me", html.escape(str(b.get("name") or "Siz")[:20])), ("bot", "Robot 🤖")])
+        g = cls([("me", html.escape(str(b.get("name") or "Siz")[:20])), ("bot", "Robot 🤖")], b.get("len"))
         res = []
         for v in (b.get("a"), b.get("b")):
             v = cls.worst if v is None else float(v)
@@ -127,7 +131,7 @@ def handle(b):
         if b.get("game") not in GAMES:
             raise Bad("game")
         rid = secrets.token_hex(3)
-        g = GAMES[b["game"]]()
+        g = GAMES[b["game"]](None, b.get("len"))
         g.join(pid, name)
         db.save(f"room:{rid}", g, TTL)
         return state(rid, g, pid)
@@ -149,7 +153,7 @@ def handle(b):
                 msg = "Siz bu o'yinda emassiz 👀"
             elif op == "again":
                 if g.over:
-                    v, g = g.v, type(g)(g.players[::-1])
+                    v, g = g.v, g.again()
                     g.v = v
             elif not g.over:
                 data = str(b.get("data", ""))[:40]
@@ -166,7 +170,14 @@ def handle(b):
             db.save(key, g, TTL)
         return {**state(rid, g, pid, int(b.get("after", 0))), "msg": msg}
 
-    raw, chat_raw = db.pipe(("GET", key), ("LRANGE", f"chat:{rid}", -50, -1))
+    rt, ids = b.get("rt"), PIDS.get(rid, ())
+    rt = json.dumps({**rt, "at": round(time.time(), 2)}) if op == "state" and isinstance(rt, dict) else ""  # at — server vaqti: aloqa uzilganini shundan bilamiz
+    put = ("SET", f"rt:{rid}:{pid}", rt, "EX", 120) if 0 < len(rt) <= 8000 else None  # kesilgan JSON o'qilmay qoladi, shuning uchun kesmaymiz
+    known = put and pid in ids
+    todo = [("MGET", key, *(f"rt:{rid}:{p}" for p in ids if known))]
+    todo += [("LRANGE", f"chat:{rid}", -50, -1)] * (not b.get("quiet")) + [put] * bool(known)
+    (raw, *rts), *rest = db.pipe(*todo)
+    chat_raw = [] if b.get("quiet") else rest[0]
     g = db.unpack(raw)
     if g is None:
         return {"error": "Xona topilmadi yoki eskirgan 😕"}
@@ -179,11 +190,14 @@ def handle(b):
                     ("LTRIM", f"chat:{rid}", -50, -1), ("EXPIRE", f"chat:{rid}", TTL), ("EXPIRE", f"chatn:{rid}", TTL))
     elif op != "state":
         raise Bad("op")
-    rt, rts = b.get("rt"), ()
-    if isinstance(rt, dict) and g.idx(pid) is not None:
-        rt_json = json.dumps({**rt, "at": round(time.time(), 2)})  # at — server vaqti: aloqa uzilganini shundan bilamiz
-        if len(rt_json) <= 8000:  # kesilgan JSON o'qilmay qoladi, shuning uchun kesmaymiz
-            rts = db.pipe(("SET", f"rt:{rid}:{pid}", rt_json, "EX", 120), ("MGET", *rt_keys(rid, g)))[1]
+    if known:
+        rts = [dict(zip(ids, rts)).get(p[0]) for p in g.players]  # "yana" bosilganda o'yinchilar o'rni almashadi
+    elif put and g.idx(pid) is not None:
+        rts = db.pipe(put, ("MGET", *rt_keys(rid, g)))[1]
+        if g.ready:
+            if len(PIDS) > 500:
+                PIDS.clear()
+            PIDS[rid] = [p[0] for p in g.players]
     return state(rid, g, pid, int(b.get("after", 0)), chat_raw, rts)
 
 
@@ -200,5 +214,6 @@ class handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)

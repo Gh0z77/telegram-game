@@ -12,7 +12,7 @@ export const mount = (el, ctx) => run(el, ctx, {
   const R = K.R, g = K.g;
   // ── yo'l: tekis (0), siljuvchi (1), mo'rt (2 — ustida uzoq turib bo'lmaydi); prujina kuchliroq otadi. y yuqoriga o'sadi ──
   const plats = [{ x: W / 2, y: 0, w: 400, k: 0 }];
-  for (let y = 0, i = 0; i < 420; i++) {
+  for (let y = 0, i = 0; i < K.len * 5.6; i++) {
     const hard = Math.min(1, y / 9000);
     y += 62 + R() * (44 + hard * 52);
     const r = R(), k = r < 0.12 + hard * 0.28 ? 1 : 0;

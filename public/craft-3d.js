@@ -135,3 +135,38 @@ export function cozy(S, up, at, parent = S.scene) {
   }
   return (dt, t) => live.forEach((f) => f(dt, t));
 }
+
+/** Buyumlar rasmi (chek va do'kon uchun): list = [[kalit, mesh], ...] → { kalit: rasm manzili }. r — yarim eni, from — qayerdan qaraladi. */
+export function snaps(S, list, { w = 72, h = 72, r = 0.5, from = [0.7, 1.1, 2], y = 0 } = {}) {
+  const { renderer } = S, cv = document.createElement("canvas"), g = cv.getContext("2d"), sc = new THREE.Scene(), cm = new THREE.OrthographicCamera(-r, r, (r * h) / w, (-r * h) / w, 0.1, 20), l = new THREE.DirectionalLight("#fff", 2.6), out = {}, pr = renderer.getPixelRatio(), [W, H] = S.size();
+  cv.width = w; cv.height = h; l.position.set(-1, 4, 3); sc.add(l, new THREE.HemisphereLight("#fff", "#a87", 1.8)); cm.position.set(from[0], from[1] + y, from[2]); cm.lookAt(0, y, 0);
+  renderer.setPixelRatio(1); renderer.setSize(w, h, false);
+  for (const [k, x] of list) { sc.add(x); renderer.render(sc, cm); g.clearRect(0, 0, w, h); g.drawImage(renderer.domElement, 0, 0, w, h); out[k] = cv.toDataURL(); sc.remove(x); }
+  renderer.setPixelRatio(pr); renderer.setSize(W, H, false);
+  return out;
+}
+
+/** Mushuk: yaroqsiz ovqatni jon deb yeydi. want = 1 — peshtaxta chetidan bosh ko'taradi, hop = 1 — sakraydi. */
+export function cat(S, fur, dark) {
+  const g = Object.assign(new THREE.Group(), { up: 0, want: 0, hop: 0 });
+  S.scene.add(g);
+  S.add(fuse([[put(ball(0.34, 22, 16), 0, 0, 0, 0, 0, 0, 1.08, 0.92, 0.9), fur], [put(ball(0.36, 20, 14), 0, -0.42, 0.1, 0, 0, 0, 1.1, 1, 0.9), fur], ...[-1, 1].flatMap((q) => [[put(new THREE.ConeGeometry(0.13, 0.22, 4), q * 0.21, 0.32, -0.02, 0, 0.785, q * -0.2), fur], [put(new THREE.ConeGeometry(0.07, 0.13, 4), q * 0.205, 0.31, 0.045, 0, 0.785, q * -0.2), "#ff9fae"], [put(ball(0.075, 12, 9), q * 0.13, 0.05, 0.27, 0, 0, 0, 0.9, 1.1, 0.5), "#f6ffb8"], [put(ball(0.04, 10, 8), q * 0.13, 0.05, 0.305, 0, 0, 0, 0.6, 1.3, 0.5), "#17130f"], [put(ball(0.09, 12, 8), q * 0.06, -0.09, 0.28, 0, 0, 0, 1, 0.8, 0.7), "#fff3e2"], [put(ball(0.1, 12, 9), q * 0.26, -0.3, -0.3, 0, 0, 0, 0.9, 0.7, 1.3), "#fff3e2"], [put(box(0.05, 0.03, 0.16, 0.01), q * 0.3, 0.06, 0.02, 0, 0, q * 0.3), dark]]), [put(ball(0.035, 10, 8), 0, -0.04, 0.345), "#e5566a"], [put(box(0.045, 0.03, 0.2, 0.01), 0, 0.29, 0.06, 0.4), dark], [put(box(0.045, 0.03, 0.2, 0.01), 0.09, 0.27, 0.06, 0.4), dark], [put(box(0.045, 0.03, 0.2, 0.01), -0.09, 0.27, 0.06, 0.4), dark]]), VC({ roughness: 0.85 }), g);
+  g.update = (dt, t) => { g.hop = Math.max(0, g.hop - dt * 1.4); g.up += (g.want - g.up) * Math.min(1, dt * 9); g.visible = g.up > 0.02; g.rotation.set(-0.45, 0.15, Math.sin(t * 2.1) * 0.05); };
+  return g;
+}
+
+/** Masalliq idishlari, 5 tadan ko'p bo'lsa — ikki qator. list: [{ k, tint?: [cheti, tubi], fill(eni) → { geo, mat, s, at: [[x, y, z], ...], turn? } }] → [{ k, x, z, w, d, up, pile }] */
+export function pans(S, parent, list, { z = 1.2, w = 3.98, d = 0.8, R = Math.random } = {}) {
+  const n = list.length, c = n > 5 ? Math.ceil(n / 2) : n, tw = w / c, parts = [], h = new THREE.Object3D();
+  const out = list.map((q, i) => ({ ...q, x: ((i % c) - (c - 1) / 2) * tw + (i >= c ? ((c - (n - c)) * tw) / 2 : 0), z: z + d / 2 + Math.floor(i / c) * d, w: tw, d, up: 0 }));
+  for (const q of out) {
+    const a = tw - 0.08, b = d - 0.07, [edge, floor] = q.tint || ["#cbd3dc", "#7d8794"];
+    parts.push([put(box(a, 0.03, b, 0.01), q.x, 0.03, q.z), floor], ...[-1, 1].flatMap((e) => [[put(box(a, 0.17, 0.045, 0.02), q.x, 0.085, q.z + e * (b / 2 - 0.02)), edge], [put(box(0.045, 0.17, b, 0.02), q.x + e * (a / 2 - 0.02), 0.085, q.z), edge]]));
+    const { geo, mat: m, s, at, turn = 6.28 } = q.fill(tw);
+    q.pile = new THREE.InstancedMesh(geo, m, at.length); q.pile.castShadow = q.pile.receiveShadow = true; q.pile.position.set(q.x, 0, q.z);
+    at.forEach(([x, y, zz], i) => { h.position.set(x, y, zz); h.rotation.set(0, (R() - 0.5) * turn, 0); h.scale.setScalar(s); h.updateMatrix(); q.pile.setMatrixAt(i, h.matrix); });
+    parent.add(q.pile);
+  }
+  S.add(fuse(parts), VC({ metalness: 0.45, roughness: 0.4 }), parent);
+  return out;
+}

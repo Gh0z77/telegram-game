@@ -41,13 +41,21 @@ def site_btn(private):
     return {"text": "🕹 3D/2D o'yinlar saytini ochish", **({"web_app": {"url": SITE}} if private else {"url": SITE})}
 
 
+def lobby(g):
+    """O'yin matni va tugmalari; hali boshlanmagan bo'lsa — uzunligini tanlash qatori ham."""
+    text, rows = g.view()
+    if not g.ready:
+        rows = rows + [[("➖", f"l:{g.key}:-1"), (f"{g.LENS[0]}: {g.length}", f"l:{g.key}:0"), ("➕", f"l:{g.key}:1")]]
+    return text, rows
+
+
 def menu():
     # har qatorda bitta o'yinning ikki varianti: chapda raqib bo'lib, o'ngda sherik bo'lib
     btn = lambda g: (f"{g.emoji} {g.name}", f"j:{g.key}")  # noqa: E731
     rows = [[btn(g), btn(BOT_GAMES[g.pair])] for g in BOT_GAMES.values() if not g.coop]
     text = (f"🎮 <b>O'YINLAR MARKAZI</b>\n{LINE}\n"
             f"Har bir o'yinning ikki turi bor:\n⚔️ <b>chapda</b> — raqib bo'lib\n🤝 <b>o'ngda</b> — sherik bo'lib, bir jamoada\n\n"
-            f"🍕 3D pitseriya, 🏎 poyga, 💥 tanklar, 🏀 basketbol va boshqa jonli o'yinlar — saytda!\n\nO'yinni tanlang 👇")
+            f"🍕 3D pitseriya, 🍚 osh, 🍔 burger, 🏎 poyga, 💥 tanklar, 🏀 basketbol va boshqa jonli o'yinlar — saytda!\n\nO'yinni tanlang 👇")
     return text, rows
 
 
@@ -73,7 +81,7 @@ def on_message(m):
         btn = {"text": f"{g.emoji} O'yinga kirish", **({"web_app": {"url": f"{SITE}/?room={arg[1:]}"}}
                                                      if chat["type"] == "private" else {"url": f"{SITE}/?room={arg[1:]}"})}
         host = g.players[0][1] if g.players else "Do'stingiz"
-        return send(f"🎮 <b>{host}</b> sizni <b>{g.emoji} {g.name}</b> o'yiniga chaqiryapti!\n\n<i>{g.rules}</i>",
+        return send(f"🎮 <b>{host}</b> sizni <b>{g.emoji} {g.name}</b> o'yiniga chaqiryapti!\n{g.LENS[0]}: <b>{g.length} {g.LENS[1]}</b>\n\n<i>{g.about()}</i>",
                     {"inline_keyboard": [[btn]]})
     if command == "/start":
         private = chat["type"] == "private"
@@ -81,7 +89,7 @@ def on_message(m):
                 [{"text": "🎮 Bot o'yinlari", "callback_data": "menu"}, {"text": "🏆 Reyting", "callback_data": "top"}]]
         name = m.get("from", {}).get("first_name", "do'st").replace("<", "").replace(">", "")
         send(f"👋 Salom, <b>{name}</b>!\n{LINE}\n"
-             f"🎮 Bu yerda {len(GAMES)} ta o'yin bor: 3D pitseriya, poyga, basketbol, zombi, ilon jangi, X-O, jang, viktorina...\n\n"
+             f"🎮 Bu yerda {len(GAMES)} ta o'yin bor: 3D pitseriya, osh, burger, magazin, mehmonxona, poyga, basketbol, zombi, X-O, viktorina...\n\n"
              "⚔️ <b>Raqib bo'lib</b> — do'stingizni yenging\n🤝 <b>Sherik bo'lib</b> — birga g'alaba qozoning\n"
              "💬 Saytdagi o'yinlarda chat ham bor!\n\n"
              "<b>Qanday o'ynash:</b>\n"
@@ -101,9 +109,9 @@ def on_inline(q):
     for key, cls in BOT_GAMES.items():
         if s and s not in cls.name.lower():
             continue
-        text, rows = cls().view()
+        text, rows = lobby(cls())
         res.append({"type": "article", "id": key, "title": f"{cls.emoji} {cls.name}  ·  {'🤝 Sherik' if cls.coop else '⚔️ Raqib'}",
-                    "description": cls.rules, "reply_markup": kb(rows),
+                    "description": cls().about(), "reply_markup": kb(rows),
                     "input_message_content": {"message_text": text, "parse_mode": "HTML"}})
     reply("answerInlineQuery", inline_query_id=q["id"], results=res, cache_time=1, is_personal=True)
 
@@ -120,6 +128,7 @@ def on_callback(q):
 
     inline_id = q.get("inline_message_id")
     key = inline_id or f"{q['message']['chat']['id']}:{q['message']['message_id']}"
+    shot = None
     with db.lock(key):
         g = db.load(f"tg:{key}")
         if d.startswith("j:"):
@@ -128,30 +137,45 @@ def on_callback(q):
             if g is None or g.over:
                 g = BOT_GAMES[d[2:]]()
             msg = g.join(u["id"], u.get("first_name", "O'yinchi"))
+        elif d.startswith("l:"):  # uzunlikni tanlash: ikkinchi o'yinchi qo'shilguncha
+            _, k, step = d.split(":")
+            if k not in BOT_GAMES or (g and (g.ready or g.key != k)):
+                return answer()
+            g = g or BOT_GAMES[k]()
+            opts = g.LENS[2]
+            g.length = opts[max(0, min(len(opts) - 1, opts.index(g.length) + int(step)))]
+            msg = f"{g.LENS[0]}: {g.length} {g.LENS[1]}"
         elif g is None:
             return answer("Bu o'yin eskirgan. /play bilan yangisini boshlang 🙏", True)
         elif g.idx(u["id"]) is None:
             return answer("Siz bu o'yinda emassiz 👀", True)
         elif d == "again":
-            g = type(g)(g.players[::-1])  # navbat almashadi
+            g = g.again()
             msg = "🔄 Yangi o'yin!"
         elif g.over:
             return answer("O'yin tugagan")
         else:
+            rnd = getattr(g, "rnd", 0)
             try:
                 msg = g.move(g.idx(u["id"]), d)
             except (ValueError, IndexError, KeyError):  # soxta callback_data
                 return answer()
             if g.over:
                 db.record(g.players, g.winners)
+            if not g.over and getattr(g, "shot", None) and g.rnd != rnd:
+                shot = g.shot
         db.save(f"tg:{key}", g)
     answer(msg or "")
     where = {"inline_message_id": inline_id} if inline_id else {"chat_id": q["message"]["chat"]["id"],
                                                                "message_id": q["message"]["message_id"]}
 
-    def show(g):
-        text, rows = g.view()
+    def show(g, view=None):
+        text, rows = view or lobby(g)
         tg("editMessageText", text=text, parse_mode="HTML", reply_markup=kb(rows), **where)
+    if shot:  # raund tugadi: yutgan taxtani bir oz ko'rsatamiz, keyin yangi raund ochiladi
+        show(g, shot)
+        time.sleep(2)
+        g = db.load(f"tg:{key}") or g
     show(g)
     if not g.over and len(getattr(g, "open", ())) == 2:  # juftlik: mos kelmagan kartalar o'zi yopiladi
         time.sleep(1.5)

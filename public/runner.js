@@ -6,8 +6,9 @@ import * as spark from "./vendor/pixelfx/fx/impacts/hit-spark.js";
 import * as burst from "./vendor/pixelfx/fx/pickups/collect-burst.js";
 import { sfx } from "./sfx.js";
 import { player } from "./net.js";
+import { clock } from "./kit.js";
 
-const W = 320, H = 180, GY = 150, M = 10, LEN = 90, MAX_TIME = 130, STEP = 1 / 120;
+const W = 320, H = 180, GY = 150, M = 10, STEP = 1 / 120;
 const PCOL = ["#ff5470", "#4da3ff"];
 const ACC = 430, STOP = 640, TOP = 150, FLOW = 70, BACK = 0.9; // FLOW — to'xtamay yugurilganda qo'shiladigan tezlik, BACK — yiqilgach turish vaqti
 const COYOTE = 0.09, BUFFER = 0.12; // chetdan biroz kech bosilsa ham, yerga tegishidan oldin bosilsa ham sakraydi
@@ -41,6 +42,7 @@ function sprite(rows, body) {
 }
 
 export function mount(el, ctx) {
+  const LEN = (ctx.len || 1.5) * 60;
   const R = rng(ctx.seed);
   const me = ctx.me, other = 1 - me;
   const frames = PCOL.map((c) => [...LEGS, JUMP].map((l) => sprite([...HEAD, ...l], c)));
@@ -443,13 +445,13 @@ export function mount(el, ctx) {
     generate(Math.max(p.x, fx0) + W * 2);
     cam += (fx0 - (watching ? 80 : 104 - p.vx * 0.16) - cam) * Math.min(1, real * (watching ? 4 : 7));
     if (!done && t >= LEN) { done = true; ctx.finish(value()); }
-    if (done && !over && !sentTimeout && !ctx.bot && ctx.now() > ctx.t0 + MAX_TIME) { sentTimeout = true; ctx.timeout(); }
+    if (done && !over && !sentTimeout && !ctx.bot && t > LEN + 25) { sentTimeout = true; ctx.timeout(); }
     draw(Math.max(0, t), dt);
 
     tl.textContent = `🏃 ${Math.floor(meters())} m · 🪙 ${p.c}`;
     tr.textContent = ctx.coop ? `Jami: ${value() + opp.v} / ${ctx.target} m` : `${ctx.bot ? "Robot" : "Raqib"}: ${Math.floor(opp.tx)} m${opp.dead ? " 💫" : ""}`;
     bottom.style.top = watching || t < 4 ? "54px" : "12px"; // uzun yozuv ochkolar ostiga tushadi
-    bottom.textContent = watching && !opp.dead ? `👀 ${ctx.coop ? "Sherigingizni" : "Raqibni"} kuzatyapsiz · Siz: ${value()} · Natijani kutamiz...` : t >= 0 && t < 4 ? "▶ bosib turing — yuguradi · ⤴ — sakraydi (2 marta ham)" : `⏱ ${Math.max(0, Math.ceil(LEN - Math.max(0, t)))}s`;
+    bottom.textContent = watching && !opp.dead ? `👀 ${ctx.coop ? "Sherigingizni" : "Raqibni"} kuzatyapsiz · Siz: ${value()} · Natijani kutamiz...` : t >= 0 && t < 4 ? "▶ bosib turing — yuguradi · ⤴ — sakraydi (2 marta ham)" : `⏱ ${clock(Math.max(0, Math.ceil(LEN - Math.max(0, t))))}`;
     const count = over ? "" : t < -3 ? "Tayyorlaning..." : t < 0 ? String(Math.ceil(-t)) : t < 1 ? "GO!" : done && !(watching && !opp.dead) ? `⏱ Vaqt tugadi — ${value()}\nNatijani kutamiz...` : "";
     if (count !== lastCount) {
       if (/^[123]$/.test(count)) sfx("beep");

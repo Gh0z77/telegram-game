@@ -16,10 +16,11 @@ export const tex = (w, h, paint, repeat) => {
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 export const put = (g, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz = sx) =>
   g.applyMatrix4(new THREE.Matrix4().compose(V(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), V(sx, sy, sz)));
-/** [[geometriya, rang], ...] → bitta rangli geometriya: yuzta bo'lak ham bir martada chiziladi. */
+/** [[geometriya, rang], ...] → bitta rangli geometriya: yuzta bo'lak ham bir martada chiziladi. Rang funksiya bo'lishi mumkin: (x, y, z) → rang. */
 export const fuse = (parts) => mergeGeometries(parts.map(([src, color]) => {
-  const g = src.index ? src.toNonIndexed() : src, n = g.attributes.position.count, a = new Float32Array(n * 3), c = new THREE.Color(color);
-  for (let i = 0; i < n; i++) c.toArray(a, i * 3);
+  const g = src.index ? src.toNonIndexed() : src, n = g.attributes.position.count, a = new Float32Array(n * 3), c = new THREE.Color(), paint = typeof color === "function", p = g.attributes.position;
+  if (!paint) c.set(color);
+  for (let i = 0; i < n; i++) { if (paint) c.set(color(p.getX(i), p.getY(i), p.getZ(i))); c.toArray(a, i * 3); }
   g.setAttribute("color", new THREE.BufferAttribute(a, 3));
   for (const k of Object.keys(g.attributes)) if (!["position", "normal", "uv", "color"].includes(k)) g.deleteAttribute(k);
   return g;
@@ -191,7 +192,7 @@ export function person(type) {
         a.rotation.z += (rz - a.rotation.z) * Math.min(1, dt * 14);
       });
       next -= dt;
-      const blink = next < 0;
+      const blink = next < 0 || me.mood === "sleep"; // uxlayotganda ko'zi yumuq
       if (next < -0.12) next = 1.5 + Math.random() * 3.5;
       const m = me.mood === "chew" && Math.sin(t * 12) > 0 ? "chew" : me.mood, sig = `${m}${blink}${me.look.toFixed(1)}`;
       if (sig !== shown || mood !== m) { shown = sig; mood = m; face(cg, L, m, blink, me.look); map.needsUpdate = true; }

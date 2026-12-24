@@ -3,7 +3,7 @@ import { run, clamp } from "./kit.js";
 import { stage, THREE } from "./kit3.js";
 import { sfx, engine } from "./sfx.js";
 
-const LEN = 70, GAP = 46, N = 130, RX = 15, YMIN = 2, YMAX = 17, RING = 2.7;
+const LEN = 70, GAP = 46, RX = 15, YMIN = 2, YMAX = 17, RING = 2.7;
 
 export const mount = (el, ctx) => run(el, ctx, {
   dim: 3, len: LEN, icon: "✈️", hint: "Sudrang yoki ← ↑ ↓ → · halqalar turbo yig'adi\n🚀 (yoki Space) bosib turing — ochko ×2", stick: true, btns: [["go", "🚀", "r", "Turbo"]],
@@ -12,7 +12,7 @@ export const mount = (el, ctx) => run(el, ctx, {
   const R = K.R, motor = engine({ base: 70, range: 90, vol: 0.05 });
 
   // ── yo'l: halqalar ilon izi bo'lib boradi, oralarida to'siqlar ──
-  const rings = [], rocks = [];
+  const rings = [], rocks = [], N = Math.ceil((K.len * 52) / GAP) + 12; // eng tez uchganda ham yo'l yetadi
   let x = 0, y = 8;
   for (let i = 0; i < N; i++) {
     const hard = Math.min(1, i / 45);

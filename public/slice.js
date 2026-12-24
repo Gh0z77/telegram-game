@@ -1,5 +1,5 @@
 // 🍉 Meva kesar: barmoq bilan chizib mevalarni kesing, bombaga tegmang. Mevalar ikkala o'yinchida bir xil uchadi.
-import { run, clamp } from "./kit.js";
+import { run, clamp, heat } from "./kit.js";
 import { sfx } from "./sfx.js";
 
 const LEN = 60, W = 400, H = 640, G = 620;
@@ -18,14 +18,14 @@ export const mount = (el, ctx) => run(el, ctx, {
   const R = K.R, g = K.g;
   // ── reja: hamma uchish vaqti va yo'li urug'dan ──
   const items = [];
-  for (let t = 0.8; t < LEN - 1.6;) {
-    const n = 1 + Math.floor(R() * (1.6 + t / 22));
+  for (let t = 0.8; t < K.len - 1.6;) {
+    const h = heat(t, K.len), n = 1 + Math.floor(R() * (1.6 + h * 2.7));
     for (let k = 0; k < n; k++) {
       const x = 60 + R() * (W - 120), peak = 330 + R() * 210, vy = Math.sqrt(2 * G * peak);
-      const bomb = R() < 0.09 + t * 0.0022, gold = !bomb && R() < 0.05;
+      const bomb = R() < 0.09 + h * 0.13, gold = !bomb && R() < 0.05;
       items.push({ t: t + k * 0.13, x, vx: ((W / 2 - x) / (W / 2)) * 70 + (R() - 0.5) * 60, vy, f: Math.floor(R() * 6), bomb, gold, w: (R() - 0.5) * 7, cut: false, id: items.length });
     }
-    t += Math.max(0.75, 1.55 - t * 0.014) * (0.8 + R() * 0.4);
+    t += (1.55 - h * 0.8) * (0.8 + R() * 0.4);
   }
   const at = (i, t) => { const a = t - i.t; return [i.x + i.vx * a, H + 40 - i.vy * a + (G / 2) * a * a]; };
   const live = (i, t) => !i.cut && t > i.t && at(i, t)[1] < H + 60;

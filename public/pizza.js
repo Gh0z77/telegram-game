@@ -5,7 +5,7 @@ import { sfx, tune } from "./sfx.js";
 import { THREE, kitchen, Pie, CAKE, OVEN, CUT, HALL, FIRE } from "./pizza-3d.js";
 import { person, fuse, put, mat } from "./pizza-people.js";
 import * as P from "./pizza-sim.js";
-import { bankOf, lobby, report, fmt } from "./shop.js";
+import { bankOf, lobby, report, patience, fmt } from "./shop.js";
 export const wallet = (api) => bankOf(P.BIZ, api);
 
 const LEN = 150, SPLIT = 0.29, SCALE = 1.7; // SCALE — pishish chizig'i oxiri
@@ -470,7 +470,7 @@ export const mount = (el, ctx) => run(el, ctx, { dim: 3, hud: false, len: ctx.ca
     seen += (money - seen) * 0.12;
     if (own) { hud.children[0].textContent = `💰 ${fmt(bank.d.money)}`; hud.children[1].textContent = day.on ? `${bank.d.day}-kun · 🙋 ${day.served + day.lost}/${day.plan.list.length}` : ""; hud.children[2].textContent = day.on ? `🎯 ${fmt(day.income)}/${fmt(day.plan.goal)}` : ""; }
     else {
-      const left = Math.max(0, Math.ceil(LEN - Math.max(0, K.t)));
+      const left = Math.max(0, Math.ceil(K.len - Math.max(0, K.t)));
       hud.children[0].textContent = `💰 ${Math.round(seen)}`; hud.children[1].textContent = `⏱️ ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`; hud.children[1].classList.toggle("hot", left <= 15);
       setHtml(hud.children[2], `<canvas width="88" height="88"></canvas><span>${K.coop ? `Jami<br>${money + K.opp.v}/${ctx.target}` : `${K.who}<br>💰 ${K.opp.v}`}</span>`) && (mini.sig = "");
       mini();
@@ -579,7 +579,7 @@ export const mount = (el, ctx) => run(el, ctx, { dim: 3, hud: false, len: ctx.ca
       const i = [1, 0, 2].find((k) => !guests[k]), more = own ? day.i < day.plan.list.length : true, n = guests.filter(Boolean).length;
       if (own && !n && day.next > 1.2) day.next = 1.2;
       if (i !== undefined && more && !show && day.next <= 0) {
-        welcome(own ? day.plan.list[day.i++] : queue[qi++ % queue.length], i, own ? day.plan.wait : 110);
+        welcome(own ? day.plan.list[day.i++] : queue[qi++ % queue.length], i, own ? day.plan.wait * patience() : 150);
         day.next = own ? day.plan.gap : qi < 2 ? 1.2 : qi < 3 ? 9 : 2;
       }
       if (own && !more && !n && !show && !gone.length) closeDay();

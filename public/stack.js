@@ -1,10 +1,12 @@
 // 🧱 3D Minora: blok u yoqdan-bu yoqqa suzadi, bosganda tushadi, ortiqchasi kesilib tushib ketadi.
+// Blok butunlay chetga tushsa: tepadagi 3 qavat qulaydi, ustiga yangi keng plita qo'yiladi va o'yin vaqt tugaguncha davom etadi.
 // Har kim o'z minorasini quradi, serverga faqat qavatlar soni boradi. ctx.bot — kompyuter bilan mashq.
 import * as THREE from "three";
 import { sfx } from "./sfx.js";
 import { player } from "./net.js";
+import { clock } from "./kit.js";
 
-const H = 0.5, SIZE = 3, RANGE = 4.2, TOL = 0.09, MAX_T = 285, MAX_TIME = 300, TARGET = 50;
+const H = 0.5, SIZE = 3, RANGE = 4.2, TOL = 0.09, DROP = 3;
 const PCOL = ["#ff5470", "#4da3ff"];
 const OFF = new THREE.Vector3(8, 0, -8); // raqib minorasi: izometrik kamerada ekranning o'ng tomoniga tushadi
 
@@ -39,6 +41,13 @@ function settle(tower, c, st) {
   tower.push({ x: c.x, z: c.z, w: c.w, d: c.d });
   return { perfect, piece };
 }
+/** Xato: tepadagi DROP qavat ketadi, qolganining ustki qavati yana to'la kenglikda bo'ladi. Ketgan qavatlar sonini qaytaradi. */
+function repair(tower) {
+  const n = Math.min(DROP, tower.length - 1);
+  tower.length -= n;
+  tower[tower.length - 1] = { x: 0, z: 0, w: SIZE, d: SIZE };
+  return n;
+}
 const moving = (tower) => ({ ...tower.at(-1), axis: tower.length % 2 ? "x" : "z" });
 const slide = (c, phase) => {
   const p = phase % 2 < 1 ? phase % 2 : 2 - (phase % 2); // uchburchak to'lqin: chetlarda keskin qaytadi
@@ -46,7 +55,7 @@ const slide = (c, phase) => {
 };
 
 export function mount(el, ctx) {
-  const R = rng(ctx.seed);
+  const R = rng(ctx.seed), LEN = (ctx.len || 3) * 60;
   const hue0 = R();
   const me = ctx.me, other = 1 - me;
   const color = (i) => new THREE.Color().setHSL((hue0 + i * 0.018) % 1, 0.55, 0.68);
@@ -130,7 +139,7 @@ export function mount(el, ctx) {
   const towerMeshes = [block(tower[0], 0)];
   const st = { combo: 0 };
   let cur = null, curMesh = null, dead = false, done = false, over = false, sentTimeout = false;
-  let camY = 0, bob = 0, phase = 0, watch = 0, clock = 0, shake = 0;
+  let camY = 0, bob = 0, phase = 0, watch = 0, time = 0, shake = 0, rest = 0;
   const focus = new THREE.Vector3();
   const debris = [], rings = [], sparks = [], crumbleQ = [];
   const floors = () => tower.length - 1;
@@ -150,9 +159,9 @@ export function mount(el, ctx) {
       towerG.remove(curMesh);
       fall({ ...cur, x: wp.x, z: wp.z }, i, 4);
       cur = null;
-      dead = true;
+      rest = 0.7;
       sfx("crash");
-      crumble();
+      lose();
       return;
     }
     if (res.piece) {
@@ -162,6 +171,7 @@ export function mount(el, ctx) {
     curMesh.scale.set(cur.w, H, cur.d);
     curMesh.position.set(cur.x, i * H, cur.z);
     towerMeshes.push(curMesh);
+    if (i > 60) towerMeshes[i - 60].visible = false; // pastda qolib ko'rinmaydigan qavatlar chizilmaydi
     sfx("place", { pitch: 1 + Math.min(1.5, floors() * 0.03) });
     if (res.perfect) perfectFx(cur, i);
     bob = 1;
@@ -174,12 +184,26 @@ export function mount(el, ctx) {
     debris.push({ m, vy: 0, vx: (b.x - tower.at(-1).x) * 0.8, vz: (b.z - tower.at(-1).z) * 0.8, rx: (Math.random() - 0.5) * 4, rz: (Math.random() - 0.5) * 4, life });
   }
 
-  // o'yin tugaganda minora yuqoridan pastga qarab parchalanib qulaydi
-  function crumble() {
-    const n = towerMeshes.length;
-    towerMeshes.forEach((m, k) => crumbleQ.push({ m, at: clock + (n - 1 - k) * 0.05 + 0.25 }));
-    towerMeshes.length = 0;
+  // xato: tepadagi qavatlar qulaydi, keng plita qo'yiladi
+  function lose() {
+    const n = repair(tower), i = floors(), top = tower[i];
+    towerMeshes.splice(i + 1).reverse().forEach((m, k) => crumbleQ.push({ m, at: time + k * 0.07 }));
+    towerMeshes[i].scale.set(top.w, H, top.d);
+    towerMeshes[i].position.set(top.x, i * H, top.z);
+    ring(top, i);
     shake = 0.6;
+    pop(n ? `−${n} qavat` : "Chetga tushdi!", "#ff8c9e");
+    navigator.vibrate?.(120);
+  }
+  function pop(text, color = "#ffd23f") {
+    popEl.textContent = text;
+    popEl.style.color = color;
+    popEl.classList.remove("pop");
+    void popEl.offsetWidth;
+    popEl.classList.add("pop");
+    popEl.style.opacity = 1;
+    clearTimeout(popEl.t);
+    popEl.t = setTimeout(() => (popEl.style.opacity = 0), 900);
   }
 
   function burst(x, y, z, n, hex, up = 3, size = 0.12) {
@@ -202,15 +226,7 @@ export function mount(el, ctx) {
     flashEl.style.transition = "none";
     flashEl.style.opacity = st.combo >= 3 ? 0.28 : 0.16;
     requestAnimationFrame(() => { flashEl.style.transition = "opacity .35s"; flashEl.style.opacity = 0; });
-    if (st.combo >= 2) {
-      popEl.textContent = `×${st.combo} Aniq!`;
-      popEl.classList.remove("pop");
-      void popEl.offsetWidth;
-      popEl.classList.add("pop");
-      popEl.style.opacity = 1;
-      clearTimeout(popEl.t);
-      popEl.t = setTimeout(() => (popEl.style.opacity = 0), 900);
-    }
+    if (st.combo >= 2) pop(`×${st.combo} Aniq!`);
     navigator.vibrate?.(15);
   }
 
@@ -224,26 +240,26 @@ export function mount(el, ctx) {
   }
 
   // ── robot (kompyuter bilan mashq): xuddi shu qoidalar, tushirish vaqti tasodifiy xatoli ──
-  const bot = ctx.bot ? { tower: [{ x: 0, z: 0, w: SIZE, d: SIZE }], cur: null, phase: 0, wait: 0, dead: false, done: false, st: { combo: 0 } } : null;
+  const bot = ctx.bot ? { tower: [{ x: 0, z: 0, w: SIZE, d: SIZE }], cur: null, phase: 0, wait: 0, st: { combo: 0 } } : null;
   function botStep(dt, playing) {
-    if (!playing || bot.dead) return;
+    if (!playing) return;
     const f = bot.tower.length - 1;
     if (!bot.cur) {
       bot.cur = moving(bot.tower);
       bot.phase = 0;
-      bot.wait = (0.55 + Math.random() * 0.9) / speedAt(f);
+      bot.wait = 1.5 + Math.random() * 1.6; // daqiqasiga ~25 qavat — o'rtacha o'yinchi tezligi
     }
     bot.phase += dt * speedAt(f);
     slide(bot.cur, bot.phase);
     if ((bot.wait -= dt) > 0) return;
     const a = bot.cur.axis;
-    bot.cur[a] = bot.tower.at(-1)[a] + gauss() * (0.18 + f * 0.008); // xato balandlik oshgani sari kattalashadi (≈20–30 qavat)
+    bot.cur[a] = bot.tower.at(-1)[a] + gauss() * (0.18 + Math.min(f, 40) * 0.004); // xato balandlik oshgani sari biroz kattalashadi
     const res = settle(bot.tower, bot.cur, bot.st);
     if (watch > 0.5) sfx(res.miss ? "crash" : "place", { vol: 0.35, pitch: 1 + Math.min(1.5, f * 0.03) });
     bot.cur = null;
-    if (res.miss) bot.dead = true;
+    if (res.miss) repair(bot.tower);
   }
-  const botRt = () => ({ f: bot.tower.length - 1, dead: bot.dead, b: bot.tower.slice(-40).map(pack), m: bot.cur ? pack(bot.cur) : null });
+  const botRt = () => ({ f: bot.tower.length - 1, dead: false, b: bot.tower.slice(-40).map(pack), m: bot.cur ? pack(bot.cur) : null });
 
   // HUD va raqib ustunchasi
   const hud = document.createElement("div");
@@ -291,19 +307,20 @@ export function mount(el, ctx) {
   let raf = 0, last = performance.now(), acc = 0, lastCount = "", botSent = false;
   const STEP = 1 / 120;
   function update(dt, playing) {
-    clock += dt;
+    time += dt;
+    rest -= dt;
     if (cur && !dead && !over) {
       phase += dt * speedAt(floors()); // tezlik qavat sayin asta oshadi
       slide(cur, phase);
       curMesh.position.set(cur.x, tower.length * H, cur.z);
     }
     if (bot) botStep(dt, playing && !over);
-    const amp = Math.min(0.012, floors() * 0.0003);
-    towerG.rotation.z = Math.sin(clock * 1.3) * amp;
-    towerG.rotation.x = Math.cos(clock * 1.1) * amp * 0.7;
+    const amp = Math.min(0.012, floors() * 0.0003) * Math.min(1, 40 / (floors() || 1)); // baland minorada ham tepasi bir xil tebranadi
+    towerG.rotation.z = Math.sin(time * 1.3) * amp;
+    towerG.rotation.x = Math.cos(time * 1.1) * amp * 0.7;
     for (let i = crumbleQ.length - 1; i >= 0; i--) {
       const q = crumbleQ[i];
-      if (clock < q.at) continue;
+      if (time < q.at) continue;
       const wp = q.m.getWorldPosition(new THREE.Vector3());
       towerG.remove(q.m);
       q.m.position.copy(wp);
@@ -353,8 +370,8 @@ export function mount(el, ctx) {
     acc += Math.min(0.1, (t - last) / 1000);
     last = t;
     const now = ctx.now(), left = ctx.t0 - now;
-    if (left <= 0 && !cur && !dead) spawn();
-    while (acc >= STEP) { update(STEP, left <= 0 && now - ctx.t0 <= MAX_T); acc -= STEP; }
+    if (left <= 0 && !cur && !dead && rest <= 0) spawn();
+    while (acc >= STEP) { update(STEP, left <= 0 && now - ctx.t0 < LEN); acc -= STEP; }
     const gp = !bot && oppRt && ghost.at(now, 1 / 60);
     if (gp) { // qavatlar va suzayotgan blok yozib olingan yo'l bo'yicha: blok tushgan payt minora ham o'sadi
       const f = Math.min(gp[0], oppRt.f), base = oppRt.f + 1 - oppRt.b.length, b = oppRt.b.slice(0, Math.max(1, f + 1 - base)), top = b.at(-1);
@@ -363,15 +380,17 @@ export function mount(el, ctx) {
     }
     if (bot) {
       applyOpp(botRt());
-      if (!botSent && (bot.dead || now - ctx.t0 > MAX_T)) { botSent = true; ctx.finishBot?.(bot.tower.length - 1); }
+      if (!botSent && now - ctx.t0 >= LEN) { botSent = true; ctx.finishBot?.(bot.tower.length - 1); }
     }
 
-    if ((dead || now - ctx.t0 > MAX_T) && !done) {
-      done = true;
-      dead = true;
+    if (now - ctx.t0 >= LEN && !done) {
+      done = dead = true;
+      if (cur) towerG.remove(curMesh);
+      cur = null;
       ctx.finish(floors());
+      sfx("horn");
     }
-    if (done && !over && !sentTimeout && !ctx.bot && now > ctx.t0 + MAX_TIME) { sentTimeout = true; ctx.timeout(); }
+    if (done && !over && !sentTimeout && !ctx.bot && now > ctx.t0 + LEN + 25) { sentTimeout = true; ctx.timeout(); }
 
     const sh = shake * 0.25;
     const y = focus.y - 2 - Math.sin(bob * Math.PI) * 0.12 + (Math.random() - 0.5) * sh;
@@ -383,11 +402,11 @@ export function mount(el, ctx) {
 
     const f = floors(), who = ctx.coop ? "Sherik" : "Raqib";
     tl.textContent = `🧱 ${f} qavat${st.combo >= 2 ? `  ✨×${st.combo}` : ""}`;
-    tr.textContent = ctx.coop ? `Jami: ${f + opp.f} / ${TARGET}` : `Siz: ${f} · ${who}: ${opp.f}${opp.dead ? " ✓" : ""}`;
+    tr.textContent = ctx.coop ? `Jami: ${f + opp.f} / ${ctx.target}` : `Siz: ${f} · ${who}: ${opp.f}${opp.dead ? " ✓" : ""}`;
     const top = Math.max(20, f, opp.f);
     bars[0].style.height = `${(f / top) * 100}%`;
     bars[1].style.height = `${(opp.f / top) * 100}%`;
-    bottom.textContent = done && !over ? `👀 ${ctx.coop ? "Sherigingizni" : "Raqibni"} kuzatyapsiz · Siz: ${f} qavat · Natijani kutamiz...` : left < 0 && left > -4 && f === 0 ? "Bosing — blokni tushiring" : "";
+    bottom.textContent = done && !over ? `👀 ${ctx.coop ? "Sherigingizni" : "Raqibni"} kuzatyapsiz · Siz: ${f} qavat · Natijani kutamiz...` : left < 0 && left > -4 && f === 0 ? "Bosing — blokni tushiring" : `⏱ ${clock(Math.max(0, Math.ceil(LEN + Math.min(0, left))))}`;
     bottom.style.display = bottom.textContent ? "" : "none";
     const count = over ? "" : left > 3 ? "Tayyorlaning..." : left > 0 ? String(Math.ceil(left)) : left > -1 ? "GO!" : "";
     if (count !== lastCount) {

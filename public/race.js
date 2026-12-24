@@ -5,7 +5,7 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { sfx, engine } from "./sfx.js";
 import { player } from "./net.js";
 
-const LAPS = 3, N = 800, HALF = 8, KERB = 1.4, WALL = HALF + KERB + 6, STEP = 1 / 120;
+const N = 800, HALF = 8, KERB = 1.4, WALL = HALF + KERB + 6, STEP = 1 / 120;
 const PAINT = [0xff5470, 0x4da3ff];
 const GEARS = [13, 23, 34, 46, 60, 82]; // har uzatmaning eng katta tezligi (m/s) — dvigatel ovozi uchun
 const UP = new THREE.Vector3(0, 1, 0);
@@ -228,8 +228,8 @@ export function mount(el, ctx) {
     const j = (i + LOOK) % N, a = TAN[i].angleTo(TAN[j]);
     return TAN[j].dot(NRM[i]) > 0 ? a : -a;
   });
-  // jamoa poygasi: "oltin vaqt" — o'rtacha ~120 km/soat bilan 3 aylana (trassa uzunligiga qarab)
-  const PAR = (segLen * N * LAPS) / 33;
+  // jamoa poygasi: "oltin vaqt" — o'rtacha ~120 km/soat bilan hamma aylana (trassa uzunligiga qarab)
+  const LAPS = ctx.len || 3, PAR = (segLen * N * LAPS) / 33;
   const pct = (time) => ((time / PAR) * 100).toFixed(1);
   const WHO = ctx.coop ? "Sherigingizni" : "Raqibni";
 
@@ -779,7 +779,7 @@ export function mount(el, ctx) {
       }
     }
     // poyga cheksiz cho'zilmasin: vaqt tugasa natijani so'raymiz (marraga yetmagan bo'lsak ham)
-    if (!over && !sentTimeout && now > ctx.t0 + 241) {
+    if (!over && !sentTimeout && now > ctx.t0 + LAPS * 80 + 1) {
       sentTimeout = true;
       ctx.timeout();
     }
@@ -944,7 +944,7 @@ export function mount(el, ctx) {
 
     // HUD
     const lapOf = (p) => Math.min(LAPS, Math.max(1, Math.floor(p / N) + 1));
-    tl.textContent = watching ? `${ctx.names[other]}: aylana ${lapOf(opp.p)}/${LAPS}` : `Aylana ${lapOf(car.total)}/${LAPS}${best < Infinity ? ` · eng yaxshi ${fmt(best)}` : ""}`;
+    tl.textContent = watching ? `${ctx.names[other]}: aylana ${lapOf(opp.p)}/${LAPS}` : `🏁 ${lapOf(car.total)}/${LAPS}${best < Infinity ? ` · ⚡ ${fmt(best)}` : ""}`;
     const gapM = Math.round(Math.abs(car.total - opp.p) * segLen);
     tr.textContent = ctx.coop ? `Oltin vaqt ${fmt(PAR)}`
       : car.done ? "Marrada" : car.total >= opp.p ? `1-o'rin · +${gapM} m` : `2-o'rin · −${gapM} m`;

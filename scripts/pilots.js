@@ -67,7 +67,7 @@ window.drive = (file, m) => {
       hold("Space", Math.abs(d) < 0.16 && (window.COOP || Date.now() % 1700 < 200)); // har 1.7 soniyada bitta o'q — jang darrov tugab qolmasin
     });
   }
-  if (file === "stack") { let n = -1; const c = document.querySelector("#L canvas"); loop(8, () => { const { b, m: cur, f } = m.rt; if (!cur || f === n) return; const top = b.at(-1), off = Math.max(Math.abs(cur[0] - top[0]), Math.abs(cur[1] - top[1])); if (off < (f % 4 === 2 ? 0.45 : 0.09)) { n = f; touch(c, 0, 90, 60); } }); }
+  if (file === "stack") { let n = -1; const c = document.querySelector("#L canvas"); loop(8, () => { const { b, m: cur, f } = m.rt; if (!cur) n = -1; if (!cur || f === n) return; const top = b.at(-1), off = Math.max(Math.abs(cur[0] - top[0]), Math.abs(cur[1] - top[1])); if (off < (f % 4 === 2 ? 0.45 : 0.09)) { n = f; touch(c, 0, 90, 60); } }); }
   if (file === "runner") { // ▶ ni bosib turadi, to'siq oldida ⤴ ni bosadi
     const go = document.querySelector("#L [data-k=r]"), up = document.querySelector("#L [data-k=j]"), r = go.getBoundingClientRect();
     let busy = 0;
@@ -174,6 +174,100 @@ window.kabobpaz = async (m, { gap = 130, pace = 1, stop = () => false, log = [] 
     if (t.do === "douse") { const p = slot(t.i); await path(() => p, 60); }
     if (t.do === "serve") await path(line(slot(t.i), px([-1.38, 0, 1.38][t.g.i], 1.2, -3.05)), 380);
     if (t.do === "junk") { await path(line(t.i === undefined ? bd : slot(t.i), px(Y.cat.position.x, 0.4, Y.cat.position.z)), 420); await wait(500); }
+    await wait(gap * pace);
+  }
+};
+/** Burgerchi: qiymani bosadi, kotletni ag'daradi, buyurtma bo'yicha teradi, sous chizadi va mijozga beradi. */
+window.burgerchi = async (m, { gap = 110, pace = 1, stop = () => false, log = [] } = {}) => {
+  const { K, game } = m.debug, { C, Y, S, px } = game, { ev, path } = finger1(K, pace), low = ([x, y]) => [x, y + game.LIFT], mix = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
+  const drag = (a, b, ms = 330) => path((q) => mix(a, b, Math.min(1, q * 1.35)), ms);
+  for (let seen = 0; !stop(); ) {
+    const t = game.task(), P = Y.prep.position, slot = (i) => px(Y.slot(i)[0], 0.52, Y.slot(i)[1]), [bx, by, bz] = game.base(), B = game.burger, top = () => px(bx, by + (B?.h || 0) + 0.26, bz), body = () => px(bx, by + (B?.h || 0) * 0.5, bz + 0.1);
+    if (C.served !== seen) { seen = C.served; log.push([+K.t.toFixed(1), C.money]); }
+    if (window.TRACE) TRACE.push(`${K.t.toFixed(1)} ${t.do}${t.i ?? ""}${t.k ?? ""}`);
+    if (t.do === "wait") { await wait(50); continue; }
+    const tray = (k) => { const b = Y.trays.find((x) => x.k === k); return px(P.x + b.x, 0.12, P.z + b.z); }, r = () => (Math.random() - 0.5) * 14;
+    if (t.do === "ball") await drag(tray("kotlet"), low(slot(t.i)));
+    if (t.do === "smash") { const p = slot(t.i), q = game.grill[t.i]; ev("pointerdown", p); for (let n = 0; n < 200 && q.flat < 0.97; n++) await wait(16); ev("pointerup", p); }
+    if (t.do === "flip") { const [x, y] = slot(t.i); await path((q) => [x + 6, y - Math.sin(q * Math.PI) * 46], 260); }
+    if (t.do === "stack") { const [x, y] = low(top()); await drag(slot(t.i), [x + r(), y + r()], 380); }
+    if (t.do === "add") { const [x, y] = low(top()); await drag(tray(t.k), [x + r(), y + r()], 340); }
+    if (t.do === "sauce") { const b = Y.bottles.find((x) => x.k === t.k), a = px(P.x + b.home.x, 0.3, P.z + b.home.z), n = 1; await path((q) => { if (q < 0.25) return mix(a, low(px(bx - 0.3, by + (B?.h || 0), bz - 0.28)), q * 4); const e = (q - 0.25) / 0.75; return low(px(bx + Math.sin(e * 27) * 0.33, by + (B?.h || 0), bz - 0.3 + e * 0.6)); }, 1000); }
+    if (t.do === "serve") await path((q) => { const e = Math.min(1, q * 1.2); return mix(body(), px([-1.38, 0, 1.38][t.g.i], 1.2, -3.05), e * e * (3 - 2 * e)); }, 560);
+    if (t.do === "peel" || t.do === "junk") { await drag(t.i === undefined ? body() : slot(t.i), px(Y.cat.position.x, 0.4, Y.cat.position.z), 420); await wait(500); }
+    await wait(gap * pace);
+  }
+};
+/** Oshpaz: olov yoqadi, zirvak qovuradi, sabzi to'g'raydi, guruch yoyib damlaydi va laganga suzib beradi. */
+window.oshpaz = async (m, { gap = 110, pace = 1, stop = () => false, log = [] } = {}) => {
+  const { K, game } = m.debug, { C, Y, S, px } = game, { ev, path } = finger1(K, pace), low = ([x, y]) => [x, y + game.LIFT], mix = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k], KX = -0.42, KY = 0.74, KQ = -1.1;
+  const drag = (a, b, ms = 340) => path((q) => mix(a, b, Math.min(1, q * 1.35)), ms), pot = (y = KY + 0.2) => px(KX, y, KQ), home = (o) => px(o.home.x, 0.25, o.home.z);
+  /** a dan boshlab ushlab turadi, f(t) bo'ylab yuradi, done() bo'lguncha. */
+  const hold = async (a, f, done, max = 9000) => { ev("pointerdown", a); const b = f(0); for (let k = 0; k <= 1; k += 0.08 / pace) { ev("pointermove", mix(a, b, k)); await wait(16); } for (let t = 0; t < max && !done(); t += 16) { ev("pointermove", f(t / 1000 / pace)); await wait(16); } ev("pointerup", f(0)); };
+  for (let seen = 0, last = ""; !stop(); ) {
+    const t = game.task(), P = Y.prep.position, tray = (k) => { const b = Y.trays.find((x) => x.k === k); return px(P.x + b.x, 0.12, P.z + b.z); }, dish = low(px(P.x + Y.dish.x, 0.25, P.z + Y.dish.z)), bd = (dx = 0, dz = 0) => px(P.x + Y.board.x + dx, 0.15, P.z + Y.board.z + dz), same = () => game.task().do !== t.do;
+    if (C.served !== seen) { seen = C.served; log.push([+K.t.toFixed(1), C.money]); }
+    if (window.TRACE && last !== t.do + (t.k || "")) { last = t.do + (t.k || ""); TRACE.push(`${K.t.toFixed(1)} ${last}`); }
+    if (t.do === "wait") { await wait(50); continue; }
+    if (t.do === "log") await drag(home(Y.logs), low(px(KX, 0.3, KQ + 1.2)));
+    if (t.do === "pour") { const o = t.k === "oil" ? Y.oil : Y.jug, n = t.k === "oil" ? "oil" : "water"; await hold(home(o), () => low(pot(KY + 0.3)), () => game.pot[n] > 0.97); }
+    if (t.do === "bowl") await drag(tray(t.k), low(pot()));
+    if (["stir", "mix", "level"].includes(t.do)) { const r = [0.3, 0.62, 0.8]; const at = (q) => { const k = r[Math.floor(q / 1.1) % 3]; return px(KX + Math.cos(q * 6.4) * k, game.surf(), KQ + Math.sin(q * 6.4) * k); }; await hold(at(0), at, t.do === "stir" ? () => game.task().do !== "stir" || game.stew.all.every((p) => p.age < 1.2) : same, 5000); }
+    if (t.do === "carrot") await drag(tray("sabzi"), low(bd()));
+    if (t.do === "cut") for (const z of [-0.17, 0.17]) { const y = game.LIFT * 0.4, a = bd(-0.75, z), b = bd(0.72, z); await path((q) => { const [X, Y1] = mix(a, b, q); return [X, Y1 + y]; }, 900); await wait(60); }
+    if (t.do === "heap") await drag(bd(), low(px(KX, 1.05, KQ)));
+    if (t.do === "salt") await hold(home(Y.salt), (q) => { const [x, y] = low(pot()); return [x + Math.sin(q * 22) * 30, y + Math.cos(q * 17) * 7]; }, () => game.pot.salt > 0.98);
+    if (t.do === "rice") await hold(tray("guruch"), (q) => { const k = [0.75, 0.42, 0.1][Math.floor(q / 1.15) % 3]; return low(px(KX + Math.cos(q * 5.6) * k, KY + 0.2, KQ + Math.sin(q * 5.6) * k)); }, () => game.pot.rice >= 1 || game.pot.step !== 7);
+    if (t.do === "lid") await drag(home(Y.lid), low(px(KX, 1.18, KQ)), 420);
+    if (t.do === "unlid") { await drag(px(KX, KY, KQ), low(px(1.75, 1.1, -0.2)), 420); await wait(300); }
+    if (t.do === "scoop") await drag(px(KX + (Math.random() - 0.5) * 0.8, game.surf(), KQ + (Math.random() - 0.3) * 0.6), dish, 360);
+    if (t.do === "top") await drag(tray(t.k), dish);
+    if (t.do === "serve") await drag(px(P.x + Y.dish.x, 0.2, P.z + Y.dish.z), low(px([-1.38, 0, 1.38][t.g.i], 1.2, -3.05)), 400);
+    if (t.do === "junk") { await drag(px(P.x + Y.dish.x, 0.2, P.z + Y.dish.z), px(Y.cat.position.x, 0.4, Y.cat.position.z), 420); await wait(500); }
+    await wait(gap * pace);
+  }
+};
+/** Kassir: tovarni skaner ustida dumalatadi, tarozida tortadi, xaltaga joylaydi, qaytim beradi yoki karta o'tkazadi. */
+window.kassir = async (m, { gap = 90, pace = 1, stop = () => false, log = [] } = {}) => {
+  const { K, game } = m.debug, { C, Y, S, px } = game, { ev, path } = finger1(K, pace), low = ([x, y]) => [x, y + game.LIFT], mix = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k], drag = (a, b, ms = 320) => path((q) => mix(a, b, Math.min(1, q * 1.35)), ms);
+  const { SCAN, BAG, DISH, POS, SEATS } = game.at, bag = () => low(px(BAG.x, 0.95, BAG.z)), scan = (dx = 0) => low(px(SCAN.x + dx, 0.42, SCAN.z));
+  for (let seen = 0; !stop(); ) {
+    const t = game.task(), P = Y.prep.position, o = t.q?.root.position, it = o && px(o.x, o.y, o.z), dish = low(px(P.x + DISH.x, 0.6, P.z + DISH.z)), slot = (n) => { const s = Y.drawer.slots.find((q) => q.n === n); return px(P.x + s.x, 0.02, P.z + s.z); };
+    if (C.served !== seen) { seen = C.served; log.push([+K.t.toFixed(1), C.money]); }
+    if (window.TRACE) TRACE.push(`${K.t.toFixed(1)} ${t.do}${t.q?.k || t.n || t.k || ""}`);
+    if (t.do === "wait") { await wait(50); continue; }
+    if (t.do === "scan") { // bitta harakat: lentadan skanerga, bip — xaltaga
+      ev("pointerdown", it); let a = it; const go = async (b, ms) => { const s = a; for (let e = 16; e < ms * pace; e += 16) { a = mix(s, b, e / (ms * pace)); ev("pointermove", a); await wait(16); } a = b; };
+      await go(scan(0.3), 210); for (let i = 0; i < 9 && !t.q.done; i++) await go(scan(i % 2 ? 0.32 : -0.32), 230); await go(bag(), 230); await wait(50); ev("pointerup", a);
+    }
+    if (t.do === "pack") await drag(it, bag());
+    if (t.do === "weigh") { const [x, y, z] = game.scalePos(); await drag(it, low(px(x, 0.95, z))); await wait(240); }
+    if (t.do === "key") { await touch(C.bar.querySelector(`[data-i=${t.k}]`)); await wait(150); }
+    if (t.do === "note") { if (game.open < 0.9) { await wait(60); continue; } await drag(slot(t.n), dish, 280); }
+    if (t.do === "back") { const n = game.cart.notes.at(-1); await drag(px(P.x + n.position.x, 0.1, P.z + n.position.z), px(P.x + 1.2, 0.1, P.z + 2)); }
+    if (t.do === "card") { const f = (z) => low(px(P.x + POS.x + 0.245, 0.45, P.z + POS.z + z)), a = px(P.x + DISH.x, 0.1, P.z + DISH.z); await path((q) => (q < 0.45 ? mix(a, f(-0.62), q / 0.45) : mix(f(-0.62), f(0.7), (q - 0.45) / 0.55)), 760); await wait(200); }
+    if (t.do === "give") await drag(px(BAG.x, 0.45, BAG.z), low(px(SEATS[0], 1.2, -3.05)), 360);
+    await wait(gap * pace);
+  }
+};
+/** Xona bekasi: axlatni chelakka otadi, choyshabni almashtirib tekislaydi, polni tozalaydi, so'ralgan narsalarni qo'yadi va kalitni beradi. */
+window.bekach = async (m, { gap = 90, pace = 1, stop = () => false, log = [] } = {}) => {
+  const { K, game } = m.debug, { C, Y, S, px } = game, { BED, BIN, KEY, VAC, SEATS } = game.at, { ev, path } = finger1(K, pace), low = ([x, y]) => [x, y + game.LIFT], mix = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k], drag = (a, b, ms = 320) => path((q) => mix(a, b, Math.min(1, q * 1.35)), ms);
+  for (let seen = 0; !stop(); ) {
+    const t = game.task(), P = Y.prep.position, r = game.room, tray = (k) => { const b = Y.trays.find((x) => x.k === k); return px(P.x + b.x, 0.12, P.z + b.z); }, bed = (dx = 0, dz = 0) => px(BED.x + dx, BED.y + 0.06, BED.z + dz);
+    if (C.served !== seen) { seen = C.served; log.push([+K.t.toFixed(1), C.money]); }
+    if (window.TRACE) TRACE.push(`${K.t.toFixed(1)} ${t.do}${t.k || ""}${t.i ?? ""}`);
+    if (t.do === "wait" || Math.abs(game.off - game.cur) > 0.08) { await wait(50); continue; }
+    if (t.do === "room") { await touch(C.bar.querySelector(`[data-i="${t.i}"]`)); await wait(350); }
+    if (t.do === "trash") await drag(px(t.m.position.x, 0.1, t.m.position.z), low(px(BIN.x, 0.6, BIN.z)), 300);
+    if (t.do === "strip") await drag(bed(), low(px(1.2, 0.95, 0.5)), 340);
+    if (t.do === "sheet") await drag(tray("choyshab"), low(px(BED.x, 0.95, BED.z)));
+    if (t.do === "pillow") await drag(tray("yostiq"), low(px(BED.x, 0.95, BED.z - 0.5)), 280);
+    if (t.do === "smooth") { ev("pointerdown", bed(-0.7, -0.95)); for (let q = 0; q < 1 && game.task().do === "smooth"; q += 0.008 / pace) { const e = q * 5, s = Math.floor(e), f = e - s; ev("pointermove", bed(-0.72 + (s % 2 ? 1 - f : f) * 1.44, -0.9 + (s + f) * 0.38)); await wait(16); } ev("pointerup", bed()); }
+    if (t.do === "vac") { const f = ([x, y]) => [x, y + game.LIFT * 0.8]; let a = px(VAC.x, 0.1, VAC.z); ev("pointerdown", a); for (let n = 0; n < 420 && game.task().do === "vac"; n++) { const o = Y.vac.position, d = r.dots.filter((q) => q.on).sort((p, q) => Math.hypot(p.x - o.x, p.z - o.z) - Math.hypot(q.x - o.x, q.z - o.z))[0]; if (!d) break; const b = f(px(d.x, 0.05, d.z)), L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, s = Math.min(1, (9 / pace) / L); a = mix(a, b, s); ev("pointermove", a); await wait(16); } ev("pointerup", a); }
+    if (t.do === "extra") await drag(tray(t.k), low(px(0.4, 0.95, -0.9)));
+    if (t.do === "take") await drag(px(t.t.m.position.x, t.t.m.position.y + 0.15, t.t.m.position.z), low(px(P.x, 0.95, P.z + 2)), 360);
+    if (t.do === "key") await drag(px(KEY.x, KEY.y, KEY.z), low(px(SEATS[t.g.i], 1.25, -3.05)), 340);
     await wait(gap * pace);
   }
 };

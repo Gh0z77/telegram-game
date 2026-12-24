@@ -23,7 +23,7 @@ export const mount = (el, ctx) => run(el, ctx, { dim: 3, hud: false, len: ctx.ca
 
   const pic = (o) => { if (!pics.has(o)) pics.set(o, icon(o)); return pics.get(o); };
   const C = craft(K, ctx, {
-    S, biz: BIZ, len: LEN, hall: Y.hall, seats: SEATS.map((x) => x / HALL), door: [7.5, -7.5], wait: 115, botTime: [24, 34], parts: LABEL, says: SAYS, grumble: GRUMBLE, say: [undefined, 26],
+    S, biz: BIZ, hall: Y.hall, seats: SEATS.map((x) => x / HALL), door: [7.5, -7.5], wait: 160, botTime: [24, 34], parts: LABEL, says: SAYS, grumble: GRUMBLE, say: [undefined, 26],
     card: (o) => `<img src="${pic(o)}" alt="${SHAPES[o.shape].name}"><small>${o.vip ? "⭐ " : ""}${o.price * (o.vip ? 2 : 1)} ming</small>`,
     head: (g) => { g.man.head.getWorldPosition(v); return S.screen(v.x, v.y + 0.3, v.z); },
     open: () => { heat = 0.5; Object.assign(S.goal, VIEW()); }, close: () => { press = null; [...all].forEach(toss); Object.assign(S.goal, LOBBY); },
@@ -334,7 +334,7 @@ export const mount = (el, ctx) => run(el, ctx, { dim: 3, hud: false, len: ctx.ca
     draw(dt) {
       C.tick(dt);
       const live = C.live() || (!own && K.t < 0);
-      Object.assign(S.ins, live ? { top: C.flat ? 46 : 150, bottom: C.flat ? 4 : 88, left: C.flat ? 150 : 0, right: C.flat ? 190 : 0 } : { top: 60, bottom: 14, left: 0, right: 0 });
+      Object.assign(S.ins, live ? { top: C.flat ? 46 : 150, bottom: C.flat ? 4 : 88, left: C.flat ? 150 : 0, right: C.flat ? 190 : 0 } : C.rest);
       if (live && !(own && !C.day.on)) Object.assign(S.goal, VIEW());
       if (press && (!live || (!own && K.done))) { if (held) S.scene.remove(held); held = null; press = null; }
       if (pot && !pot.painted && !owner(pot) && !press && open().length) aimAt(open()[0]); // egasi ketgan bo'lsa — navbatdagisi uchun

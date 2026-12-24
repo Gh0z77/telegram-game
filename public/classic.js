@@ -134,6 +134,33 @@ export function classic(root, o) {
   };
 }
 
+/** Bir necha raundli o'yin (X-O, To'rtlik, Gugurt): raund tugasa, avval o'sha taxta oxirigacha ko'rsatiladi, keyin yangisi ochiladi. */
+const series = (make) => (root, c) => {
+  let b = make(root, c), rnd = 0;
+  return {
+    pts: (s) => { const p = b.pts?.(s) || []; return s.coop || s.ui.of === 1 ? p : [0, 1].map((i) => `${p[i] || ""} ${s.ui.score[i]}`.trim()); },
+    info: (s) => {
+      const u = s.ui, text = b.info?.(s) || "";
+      if (u.of === 1) return text;
+      return `Raund <b>${Math.min(u.rnd + 1, u.of)}/${u.of}</b>${s.coop ? ` &nbsp;·&nbsp; 🤝 Jamoa <b class="big">${u.score[0]}</b> : <b class="big">${u.score[1]}</b> Robot 🤖` : ""}${text && `<br>${text}`}`;
+    },
+    banner: (s) => b.banner?.(s),
+    update(s, first) {
+      const u = s.ui, news = !first && u.rnd !== rnd;
+      rnd = u.rnd;
+      if (!news) return b.update(s, first);
+      const wait = b.update({ ...s, over: true, ui: u.past }, false), w = u.past.w, mine = s.coop ? w === 0 : w === s.me;
+      c.later(() => {
+        const who = s.coop ? (w ? "robotniki" : "jamoaniki") : s.me === null ? `${s.players[w]}niki` : w === s.me ? "sizniki" : "raqibniki";
+        c.say(w === null ? "🤝 Bu raund durang" : `${mine ? "✅" : "❌"} Raund ${who}!`, w === null ? "drawn" : mine ? "won" : "lost");
+        sfx(w === null ? "pop" : mine ? "coin" : "hurt", { vol: 0.7 });
+      }, wait);
+      c.later(() => { root.replaceChildren(); b = make(root, c); b.update(s, true); play(root, "deal"); }, wait + 1500);
+      return wait + 1700;
+    },
+  };
+};
+
 // ── X-O ──
 const MARK = [
   '<svg viewBox="0 0 40 40"><path d="M9 9L31 31"/><path d="M31 9L9 31"/></svg>',
@@ -584,6 +611,7 @@ function quiz(root, c) {
   }
   function phase(s) {
     const u = s.ui, p = u.prev, wait = Math.max(0, u.at - c.now());
+    top.style.setProperty("--n", u.total > 15 ? Math.ceil(u.total / 2) : u.total);
     top.innerHTML = [...Array(u.total)].map((_, k) => `<i class="${marks[k] || (k === u.n && !s.over ? "now" : k < u.n ? "past" : "")}"></i>`).join("");
     if (p && (s.over || wait > 0.05)) {
       draw(p.n, p.q, p.opts);
@@ -612,7 +640,7 @@ function quiz(root, c) {
   }
   return {
     pts: (s) => s.ui.score,
-    info: (s) => (s.ui.lives == null ? "" : `Umumiy jon: ${"❤️".repeat(s.ui.lives)}${"🖤".repeat(3 - s.ui.lives)}`),
+    info: (s) => (s.ui.lives == null ? "" : `Umumiy jon: ${"❤️".repeat(s.ui.lives)}${"🖤".repeat(s.ui.full - s.ui.lives)}`),
     banner: (s) => (s.ui.mine != null && !s.over
       ? { mine: false, on: [c.other], html: `❌ Noto'g'ri. ${s.players[c.other]} o'ylayapti<i class="dots"><u></u><u></u><u></u></i>` }
       : { mine: s.me === null ? null : true, on: [0, 1].filter((i) => !s.ui.locked.includes(i)), html: s.coop ? "🧠 Birga o'ylang — bittangiz javob bering" : "⚡ Kim birinchi topadi?" }),
@@ -700,7 +728,7 @@ function fight(boss) {
     });
     const settle = (s) => {
       const u = s.ui, heals = boss ? u.heals : u.heals[s.me] ?? 0;
-      f.forEach((x, i) => { x.hp(u.hp[i]); x.shield(boss ? u.shield : u.guard[i]); });
+      f.forEach((x, i) => { x.hp(u.hp[i], u.full); x.shield(boss ? u.shield : u.guard[i]); });
       dragon?.hp(u.boss, u.max);
       bs.forEach((b, i) => (b.disabled = s.over || s.turn !== s.me || (ACT[i][0] === "heal" && !heals)));
       bs[3].querySelector("small").textContent = `${boss ? "sherikni" : "12–20 jon"} · ${heals} marta`;
@@ -763,12 +791,12 @@ function fight(boss) {
 
 // ── Juftlik: karta joyida aylanadi, mos kelmasa o'zi yopiladi ──
 function memory(root, c) {
-  const cards = [...Array(16)].map((_, k) => root.appendChild(btn("mc", '<span class="in"><i class="bk"></i><i class="fr"></i></span>', async () => {
+  let cards = [], moves = 0;
+  const deal = (n) => [...Array(n)].map((_, k) => root.appendChild(btn("mc", '<span class="in"><i class="bk"></i><i class="fr"></i></span>', async () => {
     if (cards[k].classList.contains("up") || !c.can()) return;
     cards[k].classList.add("peek"); // server javobigacha ham bosilgani ko'rinib turadi
     try { await c.send(`m${k}`); } finally { cards[k].classList.remove("peek"); }
   }, `${k + 1}-karta`)));
-  let moves = 0;
   const up = (k, e) => {
     if (cards[k].classList.contains("up")) return;
     cards[k].querySelector(".fr").textContent = e;
@@ -777,13 +805,14 @@ function memory(root, c) {
   };
   return {
     pts: (s) => (s.coop ? [] : s.ui.score),
-    info: (s) => (s.coop ? `Juftlar <b class="big">${s.ui.found.length / 2}</b>/8 &nbsp;·&nbsp; Urinish <b class="big">${s.ui.moves}</b>/${s.ui.limit}` : `Topildi: ${s.ui.found.length / 2}/8 juft`),
+    info: (s) => (s.coop ? `Juftlar <b class="big">${s.ui.found.length / 2}</b>/${s.ui.cards.length / 2} &nbsp;·&nbsp; Urinish <b class="big">${s.ui.moves}</b>/${s.ui.limit}` : `Topildi: ${s.ui.found.length / 2}/${s.ui.cards.length / 2} juft`),
     banner: (s) => (s.ui.open.length === 1 ? {
       mine: s.me === null ? null : s.turn === s.me, on: [s.turn],
       html: s.turn === s.me ? "👉 Endi juftini toping!" : `${s.players[s.turn]} juftini qidirmoqda<i class="dots"><u></u><u></u><u></u></i>`,
     } : null),
     update(s, first) {
       const u = s.ui, p = u.pair, news = !first && p && u.moves !== moves;
+      if (first) { cards = deal(u.cards.length); root.classList.toggle("many", u.cards.length > 20); }
       moves = u.moves;
       let wait = 0;
       const now = [...u.found, ...(u.open.length === 1 && !news ? u.open : [])];
@@ -818,6 +847,6 @@ function memory(root, c) {
 }
 
 const BOARDS = {
-  xo, xoco: xo, c4, c4co: c4, nim, nimco: nim, rps: rounds("rps"), rpsco: rounds("rps"), dice: rounds("dice"), diceco: rounds("dice"),
+  xo: series(xo), xoco: series(xo), c4: series(c4), c4co: series(c4), nim: series(nim), nimco: series(nim), rps: rounds("rps"), rpsco: rounds("rps"), dice: rounds("dice"), diceco: rounds("dice"),
   quiz, quizco: quiz, math: quiz, mathco: quiz, duel: fight(false), boss: fight(true), memvs: memory, memco: memory,
 };
